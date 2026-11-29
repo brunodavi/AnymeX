@@ -150,10 +150,42 @@ jobs:
           # x86_64 + armeabi-v7a + i686 + the universal APK is ~3x faster.
           flutter build apk --release --target-platform android-arm64
 
+      # O nome/caminho exato do APK pode mudar (ABI, versao do Flutter,
+      # output do Gradle). Resolve o arquivo gerado em vez de fixar o nome.
+      - name: Resolve built APK
+        id: apk
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s globstar nullglob
+
+          echo 'APKs encontrados:'
+          for f in **/*.apk; do echo "  $f"; done
+
+          candidates=(build/app/outputs/flutter-apk/*.apk)
+          if [ ${#candidates[@]} -eq 0 ]; then
+            candidates=(**/*.apk)
+          fi
+          if [ ${#candidates[@]} -eq 0 ]; then
+            echo '::error::Nenhum .apk foi gerado pelo build'
+            exit 1
+          fi
+
+          apk="${candidates[0]}"
+          for f in "${candidates[@]}"; do
+            case "$f" in
+              *arm64*) apk="$f"; break ;;
+            esac
+          done
+
+          echo "path=$apk" >> "$GITHUB_OUTPUT"
+          echo "APK selecionado: $apk"
+
       - uses: actions/upload-artifact@v4
         with:
           name: android-test-release
-          path: build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+          path: ${{ steps.apk.outputs.path }}
+          if-no-files-found: error
 
       # Release fixa: os assets são substituídos a cada build (mesmo nome de arquivo).
       # softprops lida melhor com tag fixo; overwrite_files evita erro 422/já existe.
@@ -172,4 +204,4 @@ jobs:
             APKs Android assinados com a chave pública de teste (não usar em produção).
             Commit: ${{ github.sha }}
             Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          files: build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+          files: ${{ steps.apk.outputs.path }}
