@@ -1,9 +1,10 @@
 name: Build and Release AnymeX (Android APK)
 
-# Builds ONLY the Android APKs in release mode, signed with the committed test
-# key (android/app/testkey.jks), and publishes them to a fixed release ("apk").
-# Re-running replaces only the Android APK assets. The test key is public and
-# must NOT be used for official releases.
+# Builds ONLY the single arm64-v8a (aarch64/arm64) Android APK in release mode,
+# signed with the committed test key (android/app/testkey.jks), and publishes it
+# to a fixed release ("apk"). Only one ABI is built at a time for speed; re-running
+# replaces only that asset. The test key is public and must NOT be used for official
+# releases.
 on:
   workflow_dispatch:
 
@@ -142,22 +143,17 @@ jobs:
           WATCHIUM_API_TOKEN=$WATCHIUM_API_TOKEN
           EOF
 
-      - name: Build Android Release APKs (test key)
+      - name: Build Android Release APKs (arm64 only, test key)
         run: |
           flutter pub get
-          flutter build apk --release --split-per-abi
-          flutter build apk --release
-          cd build/app/outputs/flutter-apk
-          mv app-armeabi-v7a-release.apk AnymeX-Android-armeabi-v7a.apk
-          mv app-arm64-v8a-release.apk AnymeX-Android-arm64-v8a.apk
-          mv app-x86_64-release.apk AnymeX-Android-x86_64.apk
-          mv app-release.apk AnymeX-Android-universal.apk
-          ls -lh AnymeX-Android-*.apk
+          # Build ONLY the arm64-v8a variant. Compiling a single ABI instead of
+          # x86_64 + armeabi-v7a + i686 + the universal APK is ~3x faster.
+          flutter build apk --release --target-platform android-arm64
 
       - uses: actions/upload-artifact@v4
         with:
           name: android-test-release
-          path: build/app/outputs/flutter-apk/AnymeX-Android-*.apk
+          path: build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
 
       # Release fixa: os assets são substituídos a cada build (mesmo nome de arquivo).
       # softprops lida melhor com tag fixo; overwrite_files evita erro 422/já existe.
@@ -176,4 +172,4 @@ jobs:
             APKs Android assinados com a chave pública de teste (não usar em produção).
             Commit: ${{ github.sha }}
             Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          files: build/app/outputs/flutter-apk/AnymeX-Android-*.apk
+          files: build/app/outputs/flutter-apk/app-arm64-v8a-release.apk

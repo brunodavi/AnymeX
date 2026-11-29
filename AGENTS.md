@@ -156,12 +156,45 @@ There is no test suite and no enforced conventions gate. Typical steps:
    style (named constructors, `super.key`, `Rx` state, `context.colors` theming,
    `AnymeX`-prefixed custom widgets over raw Material where the codebase does it).
 
+## Building & releasing the Android APK
+
+Always run builds through **fvm** from the repo root: `fvm flutter build apk …`.
+There is no test suite — after a change just re-run to verify it compiles.
+
+- **Requires `.env` at repo root or the build fails.** A stub with zero values lives in
+  `.gitignore`; create it locally for dev (do not commit it).
+- **Native prerequisites (not app code).** The native plugin `rhttp` uses Rust via
+  `cargokit`, and Gradle/AGP needs the Android NDK. If a build fails with something about
+  `NDK … did not have a source.properties file`, the local NDK copy got truncated — delete it
+  (`rm -rf ~/Android/Sdk/ndk/<ver>`) and let AGP re-provision. **`cargo` must be on `PATH`.**
+  Rust is installed at `$HOME/.cargo/bin` (minimal profile). Since CI launches builds in a
+  fresh shell, symlinks in `~/.local/bin` (already on `PATH`) keep `cargo`/`rustc` resolvable.
+
+- **Release = build ONLY the arm64 variant — for speed.** Each Android ABI (x86_64,
+  armeabi-v7a, i686) + the universal APK are *separate* native compiles, so building one at a
+  time is ~3× faster. The CI workflow `.github/workflows/apk.yml` encodes this:
+  `flutter build apk --release --target-platform android-arm64`, then uploads and publishes
+  the single `app-arm64-v8a-release.apk`. Local release reproduces the same signing key
+  (`android/app/testkey.jks`) via `android/key.properties`:
+  ```
+  storePassword=anymex123   keyPassword=anymex123
+  keyAlias=anymextest       storeFile=testkey.jks
+  ```
+  Build it locally: `fvm flutter build apk --release --target-platform android-arm64`.
+  Re-running the workflow replaces only that asset under a fixed release tag (`apk`). This
+  test key is public and must NOT be used for official releases.
+
 ### Notes / gotchas
 - The app requires `.env` or it won't build.
 - `enableLog: true` + custom `Logger` — console is noisy; use `Logger` for diagnostics.
 - Platform-specific boot branches in `main.dart` (`Platform.isWindows/Linux` register
   protocols; Firebase only on non-Android/iOS).
 - Downloads use a Dart isolate pool (`utils/download_isolate_pool.dart`).
+
+### Building gotchas (to add here)
+- Builds need `cargo` on `PATH` (native plugin `rhttp`/cargokit). CI runs in a fresh shell;
+  symlink `$HOME/.cargo/bin/{cargo,rustc}` into `~/.local/bin`. Local NDK may corrupt → delete
+  and re-provision. See the dedicated **Building & releasing the Android APK** section above.
 - Upscaling uses GPU shaders registered in `services/upscale/shader_registry.dart`.
 - `settings_registry.dart` keeps plain-English IDs stable; `settings_labels.dart` maps
   them to localized strings (keep them in sync).
