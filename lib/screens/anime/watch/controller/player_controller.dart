@@ -3013,27 +3013,31 @@ class PlayerController extends GetxController with WidgetsBindingObserver {
     canGoBackward.value = hasPreviousEpisode;
   }
 
-  void changeEpisode(Episode episode) {
-    _trackLocally();
-    if (!isOffline.value) {
-      _trackOnline(_shouldMarkAsCompleted);
+  Future<void> changeEpisode(Episode episode) async {
+    try {
+      _trackLocally();
+      if (!isOffline.value) {
+        _trackOnline(_shouldMarkAsCompleted);
+      }
+      _basePlayer.pause();
+      unawaited(_basePlayer.stop());
+      isEpisodePaneOpened.value = false;
+      isSourcePaneOpened.value = false;
+      isTracksPaneOpened.value = false;
+      isAudioPaneOpened.value = false;
+      isSyncSubsPaneOpened.value = false;
+      isSpeedPaneOpened.value = false;
+      isWatchTogetherPaneOpened.value = false;
+      isTorrentFilesPaneOpened.value = false;
+      isSettingsPaneOpened.value = false;
+      isCastPaneOpened.value = false;
+      resetListeners();
+      await fetchEpisode(episode);
+      _updateMediaSessionMetadata();
+      onUserInteraction();
+    } catch (e) {
+      Logger.e('Error changing episode: $e');
     }
-    _basePlayer.pause();
-    unawaited(_basePlayer.stop());
-    isEpisodePaneOpened.value = false;
-    isSourcePaneOpened.value = false;
-    isTracksPaneOpened.value = false;
-    isAudioPaneOpened.value = false;
-    isSyncSubsPaneOpened.value = false;
-    isSpeedPaneOpened.value = false;
-    isWatchTogetherPaneOpened.value = false;
-    isTorrentFilesPaneOpened.value = false;
-    isSettingsPaneOpened.value = false;
-    isCastPaneOpened.value = false;
-    resetListeners();
-    fetchEpisode(episode);
-    _updateMediaSessionMetadata();
-    onUserInteraction();
   }
 
   void resetListeners() {
