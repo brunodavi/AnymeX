@@ -424,6 +424,8 @@ class PlayerController extends GetxController with WidgetsBindingObserver {
   final RxInt playerReloadVersion = 0.obs;
   bool _persistentListenersInitialized = false;
   final RxBool _isReloadingPlayer = false.obs;
+  bool _autoNextInProgress = false;
+  Episode? _fallbackTarget;
   bool _activeUseLibass = false;
 
   @override
@@ -1361,6 +1363,13 @@ class PlayerController extends GetxController with WidgetsBindingObserver {
     _playerSubscriptions.add(_basePlayer.positionStream
         .throttleTime(const Duration(seconds: 1))
         .listen((pos) {
+      // Playback actually started: no need for the episode-list fallback.
+      if (_fallbackTarget != null &&
+          pos.inMilliseconds > 250 &&
+          _fallbackTarget!.isSameEpisode(currentEpisode.value)) {
+        Logger.i('Playback confirmed for #${_fallbackTarget!.number}');
+        _fallbackTarget = null;
+      }
       if (_isReloadingPlayer.value) return;
       if (isSeeking.value) return;
       currentPosition.value = pos;
@@ -1497,12 +1506,32 @@ class PlayerController extends GetxController with WidgetsBindingObserver {
     }));
 
     _playerSubscriptions.add(_basePlayer.errorStream.listen((e) {
+      final errorStr = e.toString();
+      final isOpenFailure = errorStr.contains('Failed to open') &&
+          !errorStr.contains('.glsl') &&
+          !errorStr.contains('Cannot open file');
+
+      // media_kit reports stream failures asynchronously (open() itself does
+      // not throw). This is what really tells us the next episode didn't
+      // start, so arm the fallback here as well.
+      final target = _fallbackTarget;
+      if (isOpenFailure && target != null && !isOffline.value) {
+        _fallbackTarget = null;
+        Logger.w(
+            'Playback failed for #${target.number} - forcing episode-list fallback');
+        Timer(const Duration(milliseconds: 200), () {
+          if (_fallbackTarget == null) {
+            unawaited(_forceAutoNextEpisode(
+              targetOverride: target,
+              trackProgress: false,
+            ));
+          }
+        });
+      }
+
       if (_isReloadingPlayer.value) return;
       Logger.i('$e => ${selectedVideo.value?.headers}');
-      final errorStr = e.toString();
-      if (errorStr.contains('Failed to open') &&
-          !errorStr.contains('.glsl') &&
-          !errorStr.contains('Cannot open file')) {
+      if (isOpenFailure) {
         snackBar('Failed to open stream. Please try other server');
       }
     }));
@@ -1589,14 +1618,9 @@ class PlayerController extends GetxController with WidgetsBindingObserver {
       if (_isReloadingPlayer.value) return;
       if (e && !isOffline.value) {
         if (hasNextEpisode) {
-          // Navigate to the next episode automatically.
-          navigator(true).catchError((error, stack) {
-            Logger.e('Auto next-episode failed: $error');
-            // Fallback: the player's "episode ended" event failed to navigate
-            // (some sources/plugins don't fire it reliably). Force the same
-            // action the user would do manually: reload the next episode.
-            unawaited(_forceAutoNextEpisode());
-          });
+          // navigator()/changeEpisode() swallow errors internally, so a
+          // .catchError here would never run. Call the fallback directly.
+          unawaited(_forceAutoNextEpisode());
         } else {
           Get.back();
         }
@@ -1806,10 +1830,11 @@ class PlayerController extends GetxController with WidgetsBindingObserver {
     _basePlayer.setAudioDelay(delay);
   }
 
-  Future<void> fetchEpisode(Episode episode, {Duration? savedPosition}) async {
+  Future<bool> fetchEpisode(Episode episode,
+      {Duration? savedPosition, model.Video? preferredTrack}) async {
     if (isOffline.value) {
       final videoPath = episode.link;
-      if (videoPath == null || videoPath.isEmpty) return;
+      if (videoPath == null || videoPath.isEmpty) return false;
       _basePlayer.pause();
       final oldPath = selectedVideo.value?.url ?? offlineVideoPath;
       if (oldPath != null) {
@@ -1850,9 +1875,10 @@ class PlayerController extends GetxController with WidgetsBindingObserver {
 
       _loadLocalSubtitles();
       applySavedProfile();
-      return;
+      return true;
     }
 
+    var loaded = false;
     try {
       PlayerBottomSheets.showLoader();
 
@@ -1867,7 +1893,7 @@ class PlayerController extends GetxController with WidgetsBindingObserver {
         PlayerBottomSheets.hideLoader();
         snackBar('No servers found for this episode.');
         isEpisodePaneOpened.value = true;
-        return;
+        return false;
       }
 
       resetListeners();
@@ -1882,7 +1908,8 @@ class PlayerController extends GetxController with WidgetsBindingObserver {
 
       episodeTracks.value = data.map((e) => model.Video.fromVideo(e)).toList();
 
-      final previousTrack = selectedVideo.value;
+      // Same-server selection used when the user taps an episode in the list.
+      final previousTrack = preferredTrack ?? selectedVideo.value;
       final matched = _findBestMatchingTrack(episodeTracks, previousTrack);
 
       selectedVideo.value = matched;
@@ -1909,13 +1936,20 @@ class PlayerController extends GetxController with WidgetsBindingObserver {
 
       await _switchMedia(matched.url ?? "", matched.headers,
           startPosition: startPosition);
-    } catch (e) {
+      loaded = true;
+    } catch (e, stack) {
+      Logger.e(
+        'Failed to load episode ${episode.number}: $e',
+        error: e,
+        stackTrace: stack,
+      );
       snackBar('Failed to load episode. Check your connection.');
     } finally {
       PlayerBottomSheets.hideLoader();
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
       updateNavigatorState();
     }
+    return loaded;
   }
 
   model.Video _findBestMatchingTrack(
@@ -2951,42 +2985,140 @@ class PlayerController extends GetxController with WidgetsBindingObserver {
     return isLabelMatch;
   }
 
+  /// Resolves the next item from the same [episodeList] the episode selector
+  /// renders. If the current episode can't be matched, try by number before
+  /// giving up so a stale episode instance can't block auto-next.
+  Episode? _nextEpisodeFromList() {
+    if (episodeList.isEmpty) return null;
+    var index =
+        episodeList.indexWhere((e) => e.isSameEpisode(currentEpisode.value));
+    if (index == -1) {
+      final currentNumber = currentEpisode.value.number.trim();
+      index = episodeList.indexWhere((e) => e.number.trim() == currentNumber);
+    }
+    if (index == -1 || index + 1 >= episodeList.length) {
+      Logger.w(
+          'Next episode not found in episodeList (current=${currentEpisode.value.number})');
+      return null;
+    }
+    return episodeList[index + 1];
+  }
+
+  /// Simulates tapping an episode in the list: resolves the item from
+  /// [episodeList] and runs the exact same [changeEpisode] path, explicitly
+  /// carrying the server that was selected before the switch.
+  Future<bool> _playEpisodeFromList(
+    Episode episode, {
+    model.Video? preferredTrack,
+    bool trackProgress = true,
+    bool armFallback = true,
+  }) async {
+    final listEpisode =
+        episodeList.firstWhereOrNull((e) => e.isSameEpisode(episode)) ?? episode;
+    final trackToKeep = preferredTrack ?? selectedVideo.value;
+    if (armFallback) {
+      _fallbackTarget = listEpisode;
+    }
+    final wasReloading = _isReloadingPlayer.value;
+    if (!wasReloading) _isReloadingPlayer.value = true;
+    try {
+      Logger.i(
+        'Episode-list tap => #${listEpisode.number} '
+        "[server: ${trackToKeep?.quality ?? 'none'}]",
+      );
+      return await changeEpisode(
+        listEpisode,
+        preferredTrack: trackToKeep,
+        trackProgress: trackProgress,
+      );
+    } finally {
+      if (!wasReloading) _isReloadingPlayer.value = false;
+    }
+  }
+
   Future<void> navigator(bool forward) async {
     if (forward) {
-      if (playerSettings.autoSkipFiller) {
-        final targetEpisode = _getNextNonFillerEpisode();
-        if (targetEpisode != null) {
-          await changeEpisode(targetEpisode);
-        } else if (hasNextEpisode) {
-          await changeEpisode(nextEpisode!);
+      final targetEpisode = playerSettings.autoSkipFiller
+          ? _getNextNonFillerEpisode()
+          : _nextEpisodeFromList();
+      if (targetEpisode != null) {
+        final loaded =
+            await _playEpisodeFromList(targetEpisode, armFallback: forward);
+        if (!loaded) {
+          // Manual next failed to load: force the fallback using the server
+          // that was active before the attempt.
+          await _forceAutoNextEpisode(
+            targetOverride: targetEpisode,
+            trackProgress: false,
+          );
         }
-      } else if (hasNextEpisode) {
-        await changeEpisode(nextEpisode!);
       }
     } else if (hasPreviousEpisode) {
-      await changeEpisode(previousEpisode!);
+      await _playEpisodeFromList(previousEpisode!, armFallback: false);
     }
     onUserInteraction();
   }
 
-  /// Fallback navigation: forces the same action the user does when they
-  /// manually tap the next episode from the list. This is used when the
-  /// player's "episode ended" event fails to navigate automatically (some
-  /// sources/plugins don't fire it reliably).
-  Future<void> _forceAutoNextEpisode() async {
-    try {
-      if (!hasNextEpisode) return;
-      final next = nextEpisode!;
-      // Ensure the player is in a clean state before navigating.
-      _isReloadingPlayer.value = true;
-      try {
-        await navigator(true);
-      } finally {
-        _isReloadingPlayer.value = false;
-      }
-    } catch (e) {
-      Logger.e('Force auto next-episode failed: $e');
+  /// Last-resort auto-next. Takes the next episode straight from
+  /// [episodeList] (like a tap on the list), reuses the previous server and
+  /// retries once if the first load fails.
+  Future<bool> _forceAutoNextEpisode({
+    Episode? targetOverride,
+    bool trackProgress = true,
+  }) async {
+    if (_autoNextInProgress) {
+      Logger.w('Auto next already in progress - ignoring duplicate event');
+      return false;
     }
+    _autoNextInProgress = true;
+    // This method IS the fallback: don't let a late error event re-arm it.
+    _fallbackTarget = null;
+    try {
+      final target = targetOverride ?? _nextAutoNextEpisode();
+      if (target == null) {
+        Logger.w('Auto next fallback: no next episode in episodeList');
+        return false;
+      }
+
+      final previousTrack = selectedVideo.value;
+      Logger.i('Auto next fallback => #${target.number}');
+      var loaded = await _playEpisodeFromList(
+        target,
+        preferredTrack: previousTrack,
+        trackProgress: trackProgress,
+        armFallback: false,
+      );
+      if (!loaded) {
+        Logger.w('Auto next retrying #${target.number} with the same server');
+        loaded = await _playEpisodeFromList(
+          target,
+          preferredTrack: previousTrack,
+          trackProgress: false,
+          armFallback: false,
+        );
+      }
+      Logger.i(loaded
+          ? 'Auto next finished => #${target.number}'
+          : 'Auto next failed => #${target.number}');
+      return loaded;
+    } catch (e, stack) {
+      Logger.e(
+        'Force auto next-episode failed: $e',
+        error: e,
+        stackTrace: stack,
+      );
+      return false;
+    } finally {
+      _autoNextInProgress = false;
+    }
+  }
+
+  Episode? _nextAutoNextEpisode() {
+    if (playerSettings.autoSkipFiller) {
+      final nonFiller = _getNextNonFillerEpisode();
+      if (nonFiller != null) return nonFiller;
+    }
+    return _nextEpisodeFromList();
   }
 
   Episode? _getNextNonFillerEpisode() {
@@ -3005,7 +3137,7 @@ class PlayerController extends GetxController with WidgetsBindingObserver {
       skippedCount++;
     }
 
-    return nextEpisode;
+    return _nextEpisodeFromList();
   }
 
   void updateNavigatorState() {
@@ -3013,30 +3145,38 @@ class PlayerController extends GetxController with WidgetsBindingObserver {
     canGoBackward.value = hasPreviousEpisode;
   }
 
-  Future<void> changeEpisode(Episode episode) async {
+  Future<bool> changeEpisode(
+    Episode episode, {
+    model.Video? preferredTrack,
+    bool trackProgress = true,
+  }) async {
     try {
-      _trackLocally();
-      if (!isOffline.value) {
-        _trackOnline(_shouldMarkAsCompleted);
+      if (trackProgress) {
+        _trackLocally();
+        if (!isOffline.value) {
+          _trackOnline(_shouldMarkAsCompleted);
+        }
       }
       _basePlayer.pause();
       unawaited(_basePlayer.stop());
-      isEpisodePaneOpened.value = false;
-      isSourcePaneOpened.value = false;
-      isTracksPaneOpened.value = false;
-      isAudioPaneOpened.value = false;
-      isSyncSubsPaneOpened.value = false;
-      isSpeedPaneOpened.value = false;
-      isWatchTogetherPaneOpened.value = false;
-      isTorrentFilesPaneOpened.value = false;
-      isSettingsPaneOpened.value = false;
-      isCastPaneOpened.value = false;
+      closePanes();
       resetListeners();
-      await fetchEpisode(episode);
+      final loaded =
+          await fetchEpisode(episode, preferredTrack: preferredTrack);
+      if (!loaded) {
+        Logger.w('Episode switch failed for #${episode.number}');
+        return false;
+      }
       _updateMediaSessionMetadata();
       onUserInteraction();
-    } catch (e) {
-      Logger.e('Error changing episode: $e');
+      return true;
+    } catch (e, stack) {
+      Logger.e(
+        'Error changing episode: $e',
+        error: e,
+        stackTrace: stack,
+      );
+      return false;
     }
   }
 
