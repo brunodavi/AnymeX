@@ -56,6 +56,7 @@ class Settings extends GetxController {
   RxBool useAlternateTitle = false.obs;
   RxBool isIncognito = false.obs;
   RxBool enableBetaUpdates = false.obs;
+  RxBool showUpdateNotifications = false.obs;
   RxBool writeLogToFile = false.obs;
   RxBool showHomeContinueWatching = true.obs;
   Rxn<DisplayMode> preferredDisplayMode = Rxn<DisplayMode>();
@@ -133,6 +134,8 @@ class Settings extends GetxController {
     useAlternateTitle.value = General.useAlternateTitle.get<bool>(false);
     isIncognito.value = General.incognitoMode.get<bool>(false);
     enableBetaUpdates.value = General.enableBetaUpdates.get<bool>(false);
+    showUpdateNotifications.value =
+        General.showUpdateNotifications.get<bool>(false);
     writeLogToFile.value = General.writeLogToFile.get<bool>(false);
     showHomeContinueWatching.value =
         General.showHomeContinueWatching.get<bool>(true);
@@ -274,6 +277,7 @@ class Settings extends GetxController {
   }
 
   void checkForUpdates(BuildContext context, {bool manualCheck = false}) {
+    if (!manualCheck && !showUpdateNotifications.value) return;
     UpdateManager().checkForUpdates(
       context,
       RxBool(true),
@@ -285,6 +289,11 @@ class Settings extends GetxController {
   void saveBetaUpdateToggle(bool value) {
     enableBetaUpdates.value = value;
     General.enableBetaUpdates.set(value);
+  }
+
+  void saveShowUpdateNotifications(bool value) {
+    showUpdateNotifications.value = value;
+    General.showUpdateNotifications.set(value);
   }
 
   Future<void> saveWriteLogToFile(bool value) async {

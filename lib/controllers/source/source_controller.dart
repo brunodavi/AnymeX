@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:anymex/controllers/cacher/cache_controller.dart';
+import 'package:anymex/controllers/settings/settings.dart';
 import 'package:anymex/controllers/service_handler/params.dart';
 import 'package:anymex/controllers/service_handler/service_handler.dart';
 import 'package:anymex/controllers/services/widgets/widgets_builders.dart';
@@ -635,6 +636,7 @@ class SourceController extends GetxController implements BaseService {
 
   Future<void> checkBridgeUpdate() async {
     try {
+      if (!Get.find<Settings>().showUpdateNotifications.value) return;
       if (Platform.isAndroid &&
           await AnymeXRuntimeBridge.isLoadedFromStorage()) {
         return;

@@ -1604,6 +1604,12 @@ abstract final class SettingsRegistry {
           searchTags: ['new version', 'ota', 'github release'],
         ),
         SettingItem(
+          title: 'Show Update Notifications',
+          category: 'About',
+          icon: Icons.notifications_active_outlined,
+          searchTags: ['update prompt', 'app update', 'bridge update'],
+        ),
+        SettingItem(
           title: 'Enable Beta Updates',
           category: 'About',
           icon: Iconsax.toggle_on,

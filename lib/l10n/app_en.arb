@@ -676,6 +676,8 @@
   "enableAnimationOnCarouselsForSmooth": "Enable animation on carousels for smooth motion",
   "enableBackgroundMediaControlsForBluetooth": "Enable background media controls for Bluetooth headsets and system media notifications. Note: Enabling this will increase battery usage.",
   "enableBetaUpdates": "Enable Beta Updates",
+  "showUpdateNotifications": "Show Update Notifications",
+  "showUpdateNotificationsDescription": "Prompt about app and extension bridge updates on startup",
   "enableClassicSimpleHeaderStyleOn": "Enable classic simple header style on home screens",
   "enableDiscordRpc": "Enable Discord RPC",
   "enableExperimentalSettings": "Enable Experimental Settings",

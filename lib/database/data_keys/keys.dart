@@ -11,6 +11,7 @@ enum General {
   hasAcceptedCommentRules,
   universalScrapper,
   enableBetaUpdates,
+  showUpdateNotifications,
   writeLogToFile,
   customLogDirectory,
   imageCacheThresholdGb,

@@ -320,6 +320,22 @@ class _AboutPageState extends State<AboutPage> {
                             leading: const Icon(Icons.system_update),
                             title: context.l10n.checkForUpdates,
                           ),
+                          Obx(
+                            () => CustomListTile(
+                              leading: const Icon(
+                                  Icons.notifications_active_outlined),
+                              title: context.l10n.showUpdateNotifications,
+                              subtitle: context
+                                  .l10n.showUpdateNotificationsDescription,
+                              trailing: Switch(
+                                value: Get.find<Settings>()
+                                    .showUpdateNotifications
+                                    .value,
+                                onChanged: (value) => Get.find<Settings>()
+                                    .saveShowUpdateNotifications(value),
+                              ),
+                            ),
+                          ),
                           CustomListTile(
                             leading: const Icon(Iconsax.toggle_on),
                             title: context.l10n.enableBetaUpdates,

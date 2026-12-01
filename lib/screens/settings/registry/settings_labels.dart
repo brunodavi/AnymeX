@@ -255,6 +255,7 @@ String settingsLabel(AppLocalizations l10n, String english) => switch (english) 
     'Features/Issues' => l10n.featuresIssues,
     'Forks' => l10n.forks,
     'Check for Updates' => l10n.checkForUpdates,
+    'Show Update Notifications' => l10n.showUpdateNotifications,
     'Enable Beta Updates' => l10n.enableBetaUpdates,
     'Contributors' => l10n.contributors,
     'Terms of Service/Privacy Policy' => l10n.termsOfServicePrivacyPolicy,
