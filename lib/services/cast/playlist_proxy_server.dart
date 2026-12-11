@@ -335,14 +335,19 @@ class PlaylistProxyServer {
   Future<void> _serveSubtitles(HttpRequest request, int index) async {
     final source = await _sourceFor(index);
     final translated = source.translatedSubtitle;
-    final targetUrl = translated == null ? source.subtitleUrl : null;
-    if (translated == null && (targetUrl == null || targetUrl.isEmpty)) {
-      request.response.statusCode = HttpStatus.notFound;
-      await request.response.close();
-      return;
+    final String raw;
+    if (translated != null) {
+      raw = translated;
+    } else {
+      final targetUrl = source.subtitleUrl;
+      if (targetUrl == null || targetUrl.isEmpty) {
+        request.response.statusCode = HttpStatus.notFound;
+        await request.response.close();
+        return;
+      }
+      raw = await _fetchText(targetUrl, source.headers);
     }
 
-    final raw = translated ?? await _fetchText(targetUrl, source.headers);
     if (raw.isEmpty) {
       request.response.statusCode = HttpStatus.notFound;
       await request.response.close();

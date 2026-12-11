@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:anymex/controllers/settings/settings.dart';
 import 'package:anymex/controllers/source/source_controller.dart';
 import 'package:anymex/database/data_keys/keys.dart';
 import 'package:anymex/database/isar_models/episode.dart';
+import 'package:anymex/database/isar_models/track.dart' as track_model;
 import 'package:anymex/database/isar_models/video.dart' as hive;
 import 'package:anymex/models/Media/media.dart';
 import 'package:anymex/screens/downloads/controller/download_controller.dart';
@@ -250,8 +252,8 @@ class PlaylistCastController extends GetxController {
     final cleanUrl = url.split('?').first.toLowerCase();
     final isHls = cleanUrl.endsWith('.m3u8') || url.contains('.m3u8');
 
-    hive.Track? subtitle;
-    for (final track in selected.subtitles ?? <hive.Track>[]) {
+    track_model.Track? subtitle;
+    for (final track in selected.subtitles ?? <track_model.Track>[]) {
       final label = (track.label ?? '').toLowerCase();
       if (subtitleFilter.isEmpty || label.contains(subtitleFilter.toLowerCase())) {
         subtitle = track;
