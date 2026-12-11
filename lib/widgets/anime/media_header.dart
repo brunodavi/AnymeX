@@ -28,6 +28,7 @@ class MediaHeader extends StatelessWidget {
     required this.data,
     required this.posterUrl,
     this.onShare,
+    this.onCastDlna,
     this.userStatus,
     this.userProgress,
     this.extendBehindTitleBar = false,
@@ -38,6 +39,7 @@ class MediaHeader extends StatelessWidget {
   final String posterUrl;
   final String tag;
   final VoidCallback? onShare;
+  final VoidCallback? onCastDlna;
   final String? userStatus;
   final String? userProgress;
   final bool extendBehindTitleBar;
@@ -450,6 +452,20 @@ class MediaHeader extends StatelessWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  if (onCastDlna != null)
+                    AnymexOnTap(
+                      onTap: onCastDlna,
+                      margin: 0,
+                      child: SizedBox(
+                        width: 34,
+                        height: 32,
+                        child: Icon(
+                          Icons.cast_rounded,
+                          size: 17,
+                          color: colors.onSurface,
+                        ),
+                      ),
+                    ),
                   if (onShare != null)
                     AnymexOnTap(
                       onTap: onShare,

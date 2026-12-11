@@ -27,6 +27,7 @@ import 'package:anymex/screens/anime/widgets/episode_list_builder.dart';
 import 'package:anymex/screens/manga/reading_page.dart';
 import 'package:anymex/screens/novel/reader/novel_reader.dart';
 import 'package:anymex/screens/manga/widgets/track_dialog.dart';
+import 'package:anymex/services/cast/widgets/playlist_cast_dialog.dart';
 import 'package:anymex/database/data_keys/keys.dart';
 import 'package:anymex/utils/color_extractor.dart';
 import 'package:anymex/controllers/track/track_binding_controller.dart';
@@ -401,6 +402,18 @@ class _MediaDetailsPageState extends State<MediaDetailsPage>
                                 userProgress:
                                     '${controller.mediaProgress.value}',
                                 extendBehindTitleBar: Platform.isWindows,
+                                onCastDlna: controller.isAnime &&
+                                        controller.episodeList.isNotEmpty &&
+                                        controller.media.value != null
+                                    ? () => PlaylistCastDialog.show(
+                                          themedContext,
+                                          episodes: List<Episode>.from(
+                                              controller.episodeList),
+                                          media: controller.media.value!,
+                                          refreshEpisodes:
+                                              controller.refreshEpisodesForCast,
+                                        )
+                                    : null,
                                 quickActions: buildMediaQuickActions(
                                   themedContext,
                                   controller,

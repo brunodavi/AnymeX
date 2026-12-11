@@ -352,6 +352,18 @@ enum DownloadKeys {
   hasSeenDownloadGuide,
 }
 
+enum PlaylistCastKeys {
+  serverUrl,
+  apiKey,
+  userId,
+  provider,
+  playlistName,
+  audioFilter,
+  subtitleFilter,
+  translateSubtitles,
+  translateLanguage,
+}
+
 enum DiscordRpcKeys {
   hideNsfw,
   showTimestamps,

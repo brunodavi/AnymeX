@@ -59,6 +59,14 @@ class BackgroundDownloadTaskHandler extends TaskHandler {
   Future<void> onRepeatEvent(DateTime timestamp, SendPort? sendPort) async {}
 
   @override
+  void onNotificationButtonPressed(String id) {
+    if (id == 'stop_playlist') {
+      IsolateNameServer.lookupPortByName('anymex_playlist_port')?.send('stop');
+      _uiSendPort?.send(jsonEncode({'type': 'STOP_PLAYLIST'}));
+    }
+  }
+
+  @override
   void onNotificationPressed() {
     if (_isUiReady) {
       _sendNotificationTapped();

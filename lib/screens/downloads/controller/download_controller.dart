@@ -454,6 +454,9 @@ class DownloadController extends GetxController {
         channelDescription: 'Persistent background downloading service.',
         channelImportance: NotificationChannelImportance.LOW,
         priority: NotificationPriority.LOW,
+        buttons: const [
+          NotificationButton(id: 'stop_playlist', text: 'Stop cast'),
+        ],
       ),
       iosNotificationOptions: const IOSNotificationOptions(
         showNotification: true,

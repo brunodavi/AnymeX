@@ -2268,5 +2268,18 @@
   },
   "watched": "Watched",
   "planning": "Planning",
-  "rewatching": "Rewatching"
+  "rewatching": "Rewatching",
+  "playlistCastTitle": "Cast playlist to Jellyfin/Emby",
+  "playlistCastHint": "Creates .strm files in your download folder (that folder must be in a Jellyfin/Emby library). Jellyfin/Emby transcodes for your TV; this phone only serves the stream.",
+  "playlistCastServerUrl": "Server URL (http://ip:8096)",
+  "playlistCastApiKey": "API key",
+  "playlistCastUserId": "User ID (optional with API key)",
+  "playlistCastName": "Playlist name",
+  "playlistCastFiltersHint": "Optional filters by track label. Leave empty to keep every track and choose in the player.",
+  "playlistCastAudioFilter": "Audio label filter",
+  "playlistCastSubtitleFilter": "Subtitle label filter",
+  "playlistCastTranslate": "Translate subtitles when available",
+  "playlistCastTranslateHint": "Adds a translated subtitle track for the player",
+  "playlistCastStart": "Start",
+  "playlistCastStarted": "Playlist published. Select it in Jellyfin/Emby."
 }

@@ -573,6 +573,12 @@ class MediaDetailsController extends GetxController {
     }
   }
 
+  /// Recarrega os episódios da fonte (usado pelo fallback da playlist DLNA).
+  Future<List<Episode>> refreshEpisodesForCast() async {
+    await _fetchContentFromSource();
+    return List<Episode>.from(episodeList);
+  }
+
   Future<void> _fetchContentFromSource({int? requestId}) async {
     final reqId = requestId ?? _beginSourceRequest();
     episodeError.value = false;

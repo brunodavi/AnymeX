@@ -46,6 +46,7 @@ import 'package:anymex/controllers/media_mode_controller.dart';
 import 'package:anymex/services/fcm_service.dart'
     hide firebaseMessagingBackgroundHandler;
 import 'package:anymex/services/commentum_service.dart';
+import 'package:anymex/services/cast/playlist_cast_controller.dart';
 import 'package:anymex/controllers/watchium/watchium_service.dart';
 import 'package:anymex/utils/logger.dart';
 import 'package:anymex/utils/notification.dart';
@@ -322,6 +323,7 @@ void _initializeGetxController() async {
     Get.put(WatchiumService(), permanent: true);
     Get.put(GistSyncController(), permanent: true);
     Get.put(DownloadController(), permanent: true);
+    Get.put(PlaylistCastController(), permanent: true);
     Get.put(NotificationService(), permanent: true);
     Get.put(AnilistNotificationService(), permanent: true);
     Get.put(NotificationController(), permanent: true);
