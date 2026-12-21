@@ -34,6 +34,7 @@ class PlayerSettings {
   bool playerMenuAnimation;
   String hardwareDecoder;
   String preferredSubtitleLanguage;
+  String preferredAudioLanguage;
   String videoOutput;
   String audioOutput;
   bool enableHoldToSeek;
@@ -75,6 +76,7 @@ class PlayerSettings {
     this.playerMenuAnimation = true,
     this.hardwareDecoder = 'hw+',
     this.preferredSubtitleLanguage = 'none',
+    this.preferredAudioLanguage = 'none',
     this.videoOutput = 'gpu',
     this.audioOutput = 'auto',
     this.enableHoldToSeek = true,
@@ -155,6 +157,8 @@ class PlayerSettings {
       hardwareDecoder: _readHardwareDecoder(),
       preferredSubtitleLanguage: PlayerSettingsKeys.preferredSubtitleLanguage
           .get<String>(defaults.preferredSubtitleLanguage),
+      preferredAudioLanguage: PlayerSettingsKeys.preferredAudioLanguage
+          .get<String>(defaults.preferredAudioLanguage),
       videoOutput: PlayerSettingsKeys.videoOutput
           .get<String>(defaults.videoOutput),
       audioOutput: PlayerSettingsKeys.audioOutput

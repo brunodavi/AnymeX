@@ -968,6 +968,13 @@ class Settings extends GetxController {
     PlayerSettingsKeys.preferredSubtitleLanguage.set(value);
   }
 
+  String get preferredAudioLanguage =>
+      _getPlayerSetting((s) => s.preferredAudioLanguage);
+  set preferredAudioLanguage(String value) {
+    playerSettings.update((s) => s?.preferredAudioLanguage = value);
+    PlayerSettingsKeys.preferredAudioLanguage.set(value);
+  }
+
   void updateHomePageCard(String key, bool value) {
     final currentCards = Map<String, bool>.from(uiSettings.value.homePageCards);
     currentCards[key] = value;

@@ -373,6 +373,26 @@ class _SettingsPlayerSubtitlesState extends State<SettingsPlayerSubtitles> {
                   },
                 ),
               ),
+              AnymeXTile(
+                icon: Icons.music_note_rounded,
+                title: 'Preferred Audio Language',
+                subtitle: SubtitleTranslator
+                        .languages[settings.preferredAudioLanguage] ??
+                    'None (Original)',
+                onTap: () => showSelectionDialog<String>(
+                  title: 'Preferred Audio Language',
+                  items: ['none', ...SubtitleTranslator.languages.keys],
+                  selectedItem: settings
+                      .playerSettings.value.preferredAudioLanguage.obs,
+                  getTitle: (code) => code == 'none'
+                      ? 'None (Original)'
+                      : SubtitleTranslator.languages[code] ?? code,
+                  onItemSelected: (code) {
+                    settings.preferredAudioLanguage = code;
+                    setState(() {});
+                  },
+                ),
+              ),
               AnymeXTile.toggle(
                 icon: HugeIcons.strokeRoundedTranslate,
                 title: 'Auto Translate Subtitles',

@@ -285,6 +285,7 @@ class PlayerController extends GetxController with WidgetsBindingObserver {
   bool _hasTrackedInitialLocal = false;
   Timer? _rpcSeekDebounceTimer;
   bool _hasAutoSelectedPreferredSub = false;
+  bool _hasAutoSelectedPreferredAudio = false;
   aniskip.EpisodeSkipTimes? skipTimes;
   final RxList<PlaybackChapter> chapters = <PlaybackChapter>[].obs;
   final RxList<PlaybackSkipSegment> skipSegments = <PlaybackSkipSegment>[].obs;
@@ -1469,6 +1470,7 @@ class PlayerController extends GetxController with WidgetsBindingObserver {
       for (var i in e.audio) {
         embeddedAudioTracks.value.add(i);
       }
+      _tryAutoSelectPreferredAudio();
       final subs = e.subtitle
           .where((track) => !_isExternalSubtitleTrack(track))
           .toList();
@@ -1904,6 +1906,7 @@ class PlayerController extends GetxController with WidgetsBindingObserver {
       _hasTrackedInitialLocal = false;
       _hasTrackedInitialOnline = false;
       _hasAutoSelectedPreferredSub = false;
+      _hasAutoSelectedPreferredAudio = false;
       selectedSubsTrack.value = null;
 
       episodeTracks.value = data.map((e) => model.Video.fromVideo(e)).toList();
@@ -2116,6 +2119,37 @@ class PlayerController extends GetxController with WidgetsBindingObserver {
         if (selectedSubsTrack.value == null) setSubtitleTrack(match);
       });
     }
+  }
+
+  /// Applies the global "Preferred Audio Language" once per episode, as soon
+  /// as the embedded tracks are known. Uses the same code normalization as
+  /// the rest of the app so labels like "Português (Brasil)" match `pt-br`.
+  void _tryAutoSelectPreferredAudio() {
+    if (_hasAutoSelectedPreferredAudio) return;
+    if (embeddedAudioTracks.value.isEmpty) return;
+
+    final preferredLang = playerSettings.preferredAudioLanguage;
+    if (preferredLang == 'none') return;
+
+    final wantedCode = completeLanguageCode(preferredLang).toLowerCase();
+    final wantedRaw = preferredLang.toLowerCase();
+
+    final match = embeddedAudioTracks.value.firstWhereOrNull((track) {
+      final label = '${track.language ?? ''} ${track.title ?? ''}'.trim();
+      if (label.isEmpty) return false;
+      final normalizedLabel = label.toLowerCase();
+      final labelCode = completeLanguageCode(label).toLowerCase();
+      return labelCode == wantedCode ||
+          labelCode.startsWith(wantedCode) ||
+          normalizedLabel.contains(wantedCode) ||
+          normalizedLabel.contains(wantedRaw);
+    });
+
+    _hasAutoSelectedPreferredAudio = true;
+    if (match == null) return;
+
+    setAudioTrack(match);
+    selectedAudioTrack.value = match;
   }
 
   void _extractSubtitles() {

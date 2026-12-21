@@ -278,6 +278,7 @@ enum PlayerSettingsKeys {
   playerMenuAnimation,
   hardwareDecoder,
   preferredSubtitleLanguage,
+  preferredAudioLanguage,
   videoOutput,
   audioOutput,
   enableHoldToSeek,
