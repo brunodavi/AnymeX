@@ -286,6 +286,7 @@ class PlayerController extends GetxController with WidgetsBindingObserver {
   Timer? _rpcSeekDebounceTimer;
   bool _hasAutoSelectedPreferredSub = false;
   bool _hasAutoSelectedPreferredAudio = false;
+  final Map<String, Map<String, String>?> _trackPreferenceCache = {};
   aniskip.EpisodeSkipTimes? skipTimes;
   final RxList<PlaybackChapter> chapters = <PlaybackChapter>[].obs;
   final RxList<PlaybackSkipSegment> skipSegments = <PlaybackSkipSegment>[].obs;
@@ -1714,14 +1715,22 @@ class PlayerController extends GetxController with WidgetsBindingObserver {
       embeddedSubs.value = subtitleTracks;
 
       if (selectedSubsTrack.value == null) {
-        final preferredLang = playerSettings.preferredSubtitleLanguage;
-        final match = preferredLang != 'none'
-            ? subtitleTracks.firstWhereOrNull((t) => _matchesPreferredLanguage(
-                '${t.language ?? ''} ${t.title ?? ''}', preferredLang))
-            : null;
-        final chosenTrack = match ?? subtitleTracks.firstOrNull;
-        if (chosenTrack != null) {
-          setSubtitleTrack(chosenTrack);
+        final savedCode = _savedTrackPreference()?['subtitle'];
+        if (savedCode == 'none') {
+          setSubtitleTrack(SubtitleTrack.no());
+        } else {
+          final preferredLang = playerSettings.preferredSubtitleLanguage;
+          final match = _matchSavedSubtitle(subtitleTracks) ??
+              (preferredLang != 'none'
+                  ? subtitleTracks.firstWhereOrNull((t) =>
+                      _matchesPreferredLanguage(
+                          '${t.language ?? ''} ${t.title ?? ''}',
+                          preferredLang))
+                  : null);
+          final chosenTrack = match ?? subtitleTracks.firstOrNull;
+          if (chosenTrack != null) {
+            setSubtitleTrack(chosenTrack);
+          }
         }
       }
     }
@@ -2095,6 +2104,66 @@ class PlayerController extends GetxController with WidgetsBindingObserver {
         (extName != null && normLabel.contains(extName));
   }
 
+  /// Stable language code for a track label, using the app's own alias table
+  /// so labels like "Português (Brasil)" resolve to `pt-br`.
+  String _trackLanguageCode(String label) {
+    final trimmed = label.trim();
+    if (trimmed.isEmpty) return 'none';
+    return completeLanguageCode(trimmed).toLowerCase();
+  }
+
+  Map<String, String>? _savedTrackPreference() {
+    final key = anilistData.id.toString();
+    if (_trackPreferenceCache.containsKey(key)) {
+      return _trackPreferenceCache[key];
+    }
+    final raw = DynamicKeys.trackPreference.get<String>(key, '');
+    Map<String, String>? parsed;
+    if (raw.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(raw) as Map<String, dynamic>;
+        parsed = decoded.map(
+          (k, v) => MapEntry(k, v?.toString() ?? ''),
+        );
+      } catch (_) {
+        parsed = null;
+      }
+    }
+    _trackPreferenceCache[key] = parsed;
+    return parsed;
+  }
+
+  /// Persists a manual track choice for this anime. Automatic selection
+  /// never calls this, so the saved choice is not overwritten by fallbacks.
+  void _rememberTrackChoice({
+    String? audio,
+    String? subtitle,
+    String? subtitleLabel,
+  }) {
+    final key = anilistData.id.toString();
+    final current = <String, String>{...?_savedTrackPreference()};
+    if (audio != null) current['audio'] = audio;
+    if (subtitle != null) {
+      current['subtitle'] = subtitle;
+      current['subtitleLabel'] = subtitleLabel ?? '';
+    }
+    _trackPreferenceCache[key] = current;
+    DynamicKeys.trackPreference.set<String>(key, jsonEncode(current));
+  }
+
+  SubtitleTrack? _matchSavedSubtitle(List<SubtitleTrack> tracks) {
+    final saved = _savedTrackPreference();
+    final code = saved?['subtitle'];
+    if (code == null || code.isEmpty || code == 'none') return null;
+    final label = saved?['subtitleLabel'] ?? '';
+    return tracks.firstWhereOrNull((t) {
+      final text = '${t.language ?? ''} ${t.title ?? ''}'.trim();
+      if (text.isEmpty) return false;
+      return _trackLanguageCode(text) == code ||
+          text.toLowerCase() == label.toLowerCase();
+    });
+  }
+
   void _tryAutoSelectPreferredSubtitle() {
     if (_hasAutoSelectedPreferredSub) return;
 
@@ -2106,8 +2175,26 @@ class PlayerController extends GetxController with WidgetsBindingObserver {
       return;
     }
 
+    if (embeddedSubs.value.isEmpty) return;
+
+    final savedCode = _savedTrackPreference()?['subtitle'];
+    if (savedCode == 'none') {
+      _hasAutoSelectedPreferredSub = true;
+      setExternalSub(null);
+      return;
+    }
+
+    final savedMatch = _matchSavedSubtitle(embeddedSubs.value);
+    if (savedMatch != null) {
+      _hasAutoSelectedPreferredSub = true;
+      Future.delayed(const Duration(milliseconds: 500), () {
+        if (selectedSubsTrack.value == null) setSubtitleTrack(savedMatch);
+      });
+      return;
+    }
+
     final preferredLang = playerSettings.preferredSubtitleLanguage;
-    if (preferredLang == 'none' || embeddedSubs.value.isEmpty) return;
+    if (preferredLang == 'none') return;
 
     final match = embeddedSubs.value.firstWhereOrNull((track) =>
         _matchesPreferredLanguage(
@@ -2128,8 +2215,14 @@ class PlayerController extends GetxController with WidgetsBindingObserver {
     if (_hasAutoSelectedPreferredAudio) return;
     if (embeddedAudioTracks.value.isEmpty) return;
 
-    final preferredLang = playerSettings.preferredAudioLanguage;
-    if (preferredLang == 'none') return;
+    final savedAudio = _savedTrackPreference()?['audio'];
+    final preferredLang = (savedAudio != null && savedAudio.isNotEmpty)
+        ? savedAudio
+        : playerSettings.preferredAudioLanguage;
+    if (preferredLang == 'none' || preferredLang == 'auto') {
+      _hasAutoSelectedPreferredAudio = true;
+      return;
+    }
 
     final wantedCode = completeLanguageCode(preferredLang).toLowerCase();
     final wantedRaw = preferredLang.toLowerCase();
@@ -2171,6 +2264,26 @@ class PlayerController extends GetxController with WidgetsBindingObserver {
         );
         selectedExternalSub.value = match;
         return;
+      }
+
+      final savedPreference = _savedTrackPreference();
+      final savedCode = savedPreference?['subtitle'];
+      final savedLabel = savedPreference?['subtitleLabel'] ?? '';
+      if (savedCode == 'none') {
+        setExternalSub(null);
+        return;
+      }
+      if (savedCode != null && savedCode.isNotEmpty) {
+        final savedMatch = currentStreamSubs.firstWhereOrNull((e) {
+          final label = e.label ?? '';
+          if (label.trim().isEmpty) return false;
+          return _trackLanguageCode(label) == savedCode ||
+              label.toLowerCase() == savedLabel.toLowerCase();
+        });
+        if (savedMatch != null) {
+          setExternalSub(savedMatch);
+          return;
+        }
       }
 
       final preferredLang = playerSettings.preferredSubtitleLanguage;
@@ -2446,11 +2559,20 @@ class PlayerController extends GetxController with WidgetsBindingObserver {
     selectedQualityTrack.value = track;
   }
 
-  void setAudioTrack(AudioTrack track) {
+  void setAudioTrack(AudioTrack track, {bool remember = false}) {
     _basePlayer.setAudioTrack(track);
+    if (remember) {
+      final code = track.id == 'auto'
+          ? 'auto'
+          : track.id == 'no'
+              ? 'none'
+              : _trackLanguageCode(
+                  '${track.language ?? ''} ${track.title ?? ''}');
+      _rememberTrackChoice(audio: code);
+    }
   }
 
-  void setSubtitleTrack(SubtitleTrack track) {
+  void setSubtitleTrack(SubtitleTrack track, {bool remember = false}) {
     selectedSubsTrack.value = track.id == 'no' ? null : track;
 
     if (track.id != 'no' &&
@@ -2473,6 +2595,13 @@ class PlayerController extends GetxController with WidgetsBindingObserver {
     }
 
     _applySubtitleTrack(track);
+    if (remember) {
+      final text = '${track.language ?? ''} ${track.title ?? ''}'.trim();
+      _rememberTrackChoice(
+        subtitle: track.id == 'no' ? 'none' : _trackLanguageCode(text),
+        subtitleLabel: text,
+      );
+    }
   }
 
   /// Toggles playback. Pass [showUi]: false for gestures such as
@@ -2635,7 +2764,7 @@ class PlayerController extends GetxController with WidgetsBindingObserver {
         if (!localSubtitles.any((t) => t.file == filePath)) {
           localSubtitles.add(track);
         }
-        setExternalSub(track);
+        setExternalSub(track, remember: true);
         AnymeXToast.show(message: 'Subtitle loaded: $fileName');
       }
     } catch (e) {
@@ -2643,7 +2772,18 @@ class PlayerController extends GetxController with WidgetsBindingObserver {
     }
   }
 
-  void setExternalSub(model.Track? track) {
+  void setExternalSub(model.Track? track, {bool remember = false}) {
+    if (remember) {
+      if (track == null) {
+        _rememberTrackChoice(subtitle: 'none', subtitleLabel: '');
+      } else {
+        final label = track.label ?? '';
+        _rememberTrackChoice(
+          subtitle: _trackLanguageCode(label),
+          subtitleLabel: label,
+        );
+      }
+    }
     if (track == null) {
       selectedExternalSub.value = model.Track();
 

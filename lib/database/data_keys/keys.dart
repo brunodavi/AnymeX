@@ -229,7 +229,8 @@ enum DynamicKeys {
   offlineVideoProgress,
   stickySource,
   stickyServer,
-  trackBindings;
+  trackBindings,
+  trackPreference;
 
   T get<T>(dynamic id, [T? defaultValue]) {
     return KvHelper.get<T>('${name}_$id', defaultVal: defaultValue);

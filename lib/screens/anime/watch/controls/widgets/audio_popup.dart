@@ -227,7 +227,7 @@ class _AudioPopupContentState extends State<_AudioPopupContent> {
                   ? Icons.music_off_rounded
                   : Icons.music_note_rounded,
               onItemPressed: (t) {
-                widget.controller.setAudioTrack(t);
+                widget.controller.setAudioTrack(t, remember: true);
                 widget.controller.selectedAudioTrack.value = t;
               },
             ),

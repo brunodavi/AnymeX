@@ -112,6 +112,7 @@ class _TracksPopupContentState extends State<_TracksPopupContent> {
       final filePath = await downloadOnlineSubtitle(sub);
       widget.controller.setSubtitleTrack(
         SubtitleTrack.uri(filePath, title: sub.name),
+        remember: true,
       );
       _activeOnlineSubtitleId.value = sub.id;
       snackBar('Loaded subtitle: ${sub.name}');
@@ -276,7 +277,8 @@ class _TracksPopupContentState extends State<_TracksPopupContent> {
                           : (allMode ? 'All Streams' : 'Current Stream')),
                   icon: item == null ? Icons.subtitles_off : Icons.subtitles,
                   selected: checked,
-                  onTap: () => widget.controller.setExternalSub(item),
+                  onTap: () =>
+                      widget.controller.setExternalSub(item, remember: true),
                   borderRadius: radius,
                 );
               },
@@ -312,7 +314,8 @@ class _TracksPopupContentState extends State<_TracksPopupContent> {
               t.id == 'no' ? 'No subtitles' : 'Embedded Subtitle',
           getIcon: (t) =>
               t.id == 'no' ? Icons.subtitles_off : Icons.closed_caption_rounded,
-          onItemPressed: (t) => widget.controller.setSubtitleTrack(t),
+          onItemPressed: (t) =>
+              widget.controller.setSubtitleTrack(t, remember: true),
           lazy: true,
         ),
       );
