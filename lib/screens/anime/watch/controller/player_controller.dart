@@ -26,6 +26,7 @@ import 'package:anymex/models/player/player_adaptor.dart';
 import 'package:anymex/screens/anime/watch/controller/player_utils.dart';
 import 'package:anymex/utils/external_player.dart';
 import 'package:anymex/utils/pip_controller.dart';
+import 'package:anymex/utils/media_downloader.dart';
 import 'package:anymex/screens/anime/watch/preview/seek_preview_engine.dart';
 import 'package:anymex/screens/anime/watch/chapters/models/playback_chapter.dart';
 import 'package:anymex/screens/anime/watch/chapters/services/intro_db_service.dart';
@@ -2104,12 +2105,22 @@ class PlayerController extends GetxController with WidgetsBindingObserver {
         (extName != null && normLabel.contains(extName));
   }
 
-  /// Stable language code for a track label, using the app's own alias table
-  /// so labels like "Português (Brasil)" resolve to `pt-br`.
+  /// Normalizes any label/code to the ISO 639-2 key used by the MKV muxer,
+  /// reusing the same logic that already handles HLS labels on download.
+  /// "Portuguese", "Português (Brasil)", "pt" and "por" all become "por".
+  String _langKey(String value) {
+    final lower = value.trim().toLowerCase();
+    if (lower.isEmpty) return '';
+    if (lower == 'auto' || lower == 'no' || lower == 'none') return lower;
+    return MediaDownloader.iso6392Language(
+      MediaDownloader.subtitleLanguageCode(value),
+    );
+  }
+
   String _trackLanguageCode(String label) {
     final trimmed = label.trim();
     if (trimmed.isEmpty) return 'none';
-    return completeLanguageCode(trimmed).toLowerCase();
+    return _langKey(trimmed);
   }
 
   Map<String, String>? _savedTrackPreference() {
@@ -2137,12 +2148,16 @@ class PlayerController extends GetxController with WidgetsBindingObserver {
   /// never calls this, so the saved choice is not overwritten by fallbacks.
   void _rememberTrackChoice({
     String? audio,
+    String? audioLabel,
     String? subtitle,
     String? subtitleLabel,
   }) {
     final key = anilistData.id.toString();
     final current = <String, String>{...?_savedTrackPreference()};
-    if (audio != null) current['audio'] = audio;
+    if (audio != null) {
+      current['audio'] = audio;
+      if (audioLabel != null) current['audioLabel'] = audioLabel;
+    }
     if (subtitle != null) {
       current['subtitle'] = subtitle;
       current['subtitleLabel'] = subtitleLabel ?? '';
@@ -2224,17 +2239,15 @@ class PlayerController extends GetxController with WidgetsBindingObserver {
       return;
     }
 
-    final wantedCode = completeLanguageCode(preferredLang).toLowerCase();
+    final wantedCode = _langKey(preferredLang);
     final wantedRaw = preferredLang.toLowerCase();
 
     final match = embeddedAudioTracks.value.firstWhereOrNull((track) {
       final label = '${track.language ?? ''} ${track.title ?? ''}'.trim();
       if (label.isEmpty) return false;
       final normalizedLabel = label.toLowerCase();
-      final labelCode = completeLanguageCode(label).toLowerCase();
+      final labelCode = _langKey(label);
       return labelCode == wantedCode ||
-          labelCode.startsWith(wantedCode) ||
-          normalizedLabel.contains(wantedCode) ||
           normalizedLabel.contains(wantedRaw);
     });
 
@@ -2847,17 +2860,49 @@ class PlayerController extends GetxController with WidgetsBindingObserver {
 
   void _autoSelectAudioTrack() {
     final audios = selectedVideo.value?.audios ?? [];
-    if (audios.isNotEmpty) {
-      final firstAudio = audios.first;
-      if (firstAudio.file != null && firstAudio.file!.isNotEmpty) {
-        setExternalAudio(firstAudio);
-      }
-    } else {
+    if (audios.isEmpty) {
       selectedExternalAudio.value = null;
+      return;
+    }
+
+    final saved = _savedTrackPreference();
+    final savedCode = saved?['audio'];
+    final savedLabel = saved?['audioLabel'] ?? '';
+    if (savedCode == 'none' || savedCode == 'auto') {
+      setExternalAudio(null);
+      return;
+    }
+    if (savedCode != null && savedCode.isNotEmpty) {
+      final match = audios.firstWhereOrNull((a) {
+        final label = a.label ?? '';
+        if (label.trim().isEmpty) return false;
+        return _trackLanguageCode(label) == savedCode ||
+            label.toLowerCase() == savedLabel.toLowerCase();
+      });
+      if (match != null) {
+        setExternalAudio(match);
+        return;
+      }
+    }
+
+    final firstAudio = audios.first;
+    if (firstAudio.file != null && firstAudio.file!.isNotEmpty) {
+      setExternalAudio(firstAudio);
     }
   }
 
-  void setExternalAudio(model.Track? track) {
+  void setExternalAudio(model.Track? track, {bool remember = false}) {
+    if (remember) {
+      if (track == null) {
+        _rememberTrackChoice(audio: 'auto', audioLabel: '');
+      } else {
+        final label = track.label ?? '';
+        _rememberTrackChoice(
+          audio: _trackLanguageCode(label),
+          audioLabel: label,
+        );
+      }
+    }
     if (track == null || (track.file?.isEmpty ?? true)) {
       selectedExternalAudio.value = null;
       setAudioTrack(AudioTrack.auto());

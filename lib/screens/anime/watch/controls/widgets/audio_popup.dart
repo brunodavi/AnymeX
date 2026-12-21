@@ -156,7 +156,8 @@ class _AudioPopupContentState extends State<_AudioPopupContent> {
         getSubtitle: (track) =>
             track == null ? 'Default Source Audio' : 'External Audio Stream',
         getIcon: (track) => Icons.audiotrack_rounded,
-        onItemPressed: (track) => widget.controller.setExternalAudio(track),
+        onItemPressed: (track) =>
+            widget.controller.setExternalAudio(track, remember: true),
         lazy: true,
       ),
     );
