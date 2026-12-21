@@ -13,6 +13,7 @@ import 'package:anymex/controllers/watchium/watchium_service.dart';
 import 'package:anymex/database/data_keys/keys.dart';
 import 'package:get/get.dart';
 import 'package:anymex/widgets/anymex_widgets/anymex_text.dart';
+import 'package:anymex/screens/anime/watch/controls/widgets/double_tap_pause.dart';
 
 class DoubleTapSeekWidget extends StatefulWidget {
   final PlayerController controller;
@@ -28,6 +29,7 @@ class DoubleTapSeekWidget extends StatefulWidget {
 
 class _DoubleTapSeekWidgetState extends State<DoubleTapSeekWidget>
     with TickerProviderStateMixin {
+  late final DoubleTapPauseHandler _doubleTapPause;
   int _leftTapCount = 0;
   int _rightTapCount = 0;
   Timer? _leftHideTimer;
@@ -37,10 +39,8 @@ class _DoubleTapSeekWidgetState extends State<DoubleTapSeekWidget>
   Timer? _setRateDebounceTimer;
   Timer? _leftTapTimer;
   Timer? _rightTapTimer;
-  Timer? _singleTapTimer;
   int _lastLeftTapTime = 0;
   int _lastRightTapTime = 0;
-  int _lastGlobalTapTime = 0;
 
   static const Duration _seekModeTimeout = Duration(milliseconds: 1500);
   static const Duration _indicatorTimeout = Duration(milliseconds: 1000);
@@ -73,6 +73,16 @@ class _DoubleTapSeekWidgetState extends State<DoubleTapSeekWidget>
   @override
   void initState() {
     super.initState();
+    _doubleTapPause = DoubleTapPauseHandler(
+      isEnabled: () => Get.find<Settings>().doubleTapToPause,
+      canPause: () =>
+          !widget.controller.isLocked.value && !_isFollowMode(),
+      onPause: () {
+        HapticFeedback.lightImpact();
+        widget.controller.togglePlayPause(showUi: false);
+      },
+      onCommitSingleTap: _commitSingleTap,
+    );
     _playerFocusNode = FocusNode(debugLabel: 'PlayerKeyboardShortcuts');
     _speedAnimationController = AnimationController(
       duration: const Duration(milliseconds: 300),
@@ -114,7 +124,7 @@ class _DoubleTapSeekWidgetState extends State<DoubleTapSeekWidget>
     _setRateDebounceTimer?.cancel();
     _leftTapTimer?.cancel();
     _rightTapTimer?.cancel();
-    _singleTapTimer?.cancel();
+    _doubleTapPause.dispose();
     _speedAnimationController.dispose();
     _glowAnimationController.dispose();
     _playerFocusNode.dispose();
@@ -757,7 +767,6 @@ class _DoubleTapSeekWidgetState extends State<DoubleTapSeekWidget>
   void _cancelAllTapTimers() {
     _leftTapTimer?.cancel();
     _rightTapTimer?.cancel();
-    _singleTapTimer?.cancel();
   }
 
   void _commitSingleTap() {
@@ -766,48 +775,8 @@ class _DoubleTapSeekWidgetState extends State<DoubleTapSeekWidget>
     widget.controller.toggleControls();
   }
 
-  /// Consumes taps when "double tap to pause" is enabled. The single tap is
-  /// delayed briefly so the second tap can cancel it instead of toggling the
-  /// controls. Returns true when the tap was handled here.
-  bool _consumeDoubleTapPause() {
-    if (!Get.find<Settings>().doubleTapToPause) {
-      _lastGlobalTapTime = 0;
-      _singleTapTimer?.cancel();
-      return false;
-    }
-
-    _singleTapTimer?.cancel();
-
-    final now = DateTime.now().millisecondsSinceEpoch;
-    final isDoubleTap =
-        _lastGlobalTapTime != 0 && now - _lastGlobalTapTime < 250;
-    _lastGlobalTapTime = isDoubleTap ? 0 : now;
-
-    if (isDoubleTap) {
-      if (!widget.controller.isLocked.value && !_isFollowMode()) {
-        HapticFeedback.lightImpact();
-        // togglePlayPause() calls onUserInteraction(), which forces the
-        // controls to show. Restore the previous visibility so pausing by
-        // double tap doesn't bring the whole overlay back.
-        final wasVisible = widget.controller.showControls.value;
-        widget.controller.togglePlayPause();
-        if (!wasVisible) {
-          widget.controller.toggleControls(val: false);
-        }
-      }
-    } else {
-      _singleTapTimer = Timer(const Duration(milliseconds: 260), () {
-        if (mounted) {
-          _lastGlobalTapTime = 0;
-          _commitSingleTap();
-        }
-      });
-    }
-    return true;
-  }
-
   void _onLeftTap() {
-    if (_consumeDoubleTapPause()) return;
+    if (_doubleTapPause.consumeTap()) return;
     if (widget.controller.playerSettings.seekDuration == 0) {
       _handleSingleTap();
       return;
@@ -822,7 +791,7 @@ class _DoubleTapSeekWidgetState extends State<DoubleTapSeekWidget>
   }
 
   void _onRightTap() {
-    if (_consumeDoubleTapPause()) return;
+    if (_doubleTapPause.consumeTap()) return;
     if (widget.controller.playerSettings.seekDuration == 0) {
       _handleSingleTap();
       return;
@@ -837,7 +806,7 @@ class _DoubleTapSeekWidgetState extends State<DoubleTapSeekWidget>
   }
 
   void _handleSingleTap() {
-    if (_consumeDoubleTapPause()) return;
+    if (_doubleTapPause.consumeTap()) return;
     _commitSingleTap();
   }
 
