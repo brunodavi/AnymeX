@@ -5,12 +5,14 @@ import 'package:anymex/controllers/service_handler/service_handler.dart';
 import 'package:anymex/screens/downloads/download_screen.dart';
 import 'package:anymex/screens/extensions/ExtensionScreen.dart';
 import 'package:anymex/controllers/source/source_controller.dart';
-import 'package:anymex/screens/local_source/local_source_view.dart';
+import 'package:anymex/screens/library/local/local_library_page.dart';
 import 'package:anymex/screens/profile/profile_page.dart';
 import 'package:anymex/screens/notifications/notification_screen.dart';
 import 'package:anymex/screens/notifications/notification_controller.dart';
 import 'package:anymex/controllers/settings/settings.dart';
 import 'package:anymex/screens/settings/settings.dart';
+import 'package:anymex/screens/settings/sub_settings/settings_extensions.dart';
+import 'package:anymex/screens/settings/sub_settings/settings_services.dart';
 import 'package:anymex/controllers/services/anilist/anilist_auth.dart';
 import 'package:anymex/services/commentum_service.dart';
 import 'package:anymex/utils/function.dart';
@@ -70,6 +72,12 @@ class SettingsSheet extends StatelessWidget {
         'icon': null,
         'desc': 'Third-party community plugins'
       },
+      {
+        'type': ServicesType.offline,
+        'name': context.l10n.media,
+        'icon': null,
+        'desc': context.l10n.offlineMode,
+      },
     ];
 
     AnymeXSheet(
@@ -89,8 +97,8 @@ class SettingsSheet extends StatelessWidget {
           ),
         ),
       ),
-      heroTitle: "Content Source",
-      heroSubtitle: "Select your preferred tracking and media provider",
+      heroTitle: context.l10n.contentSource,
+      heroSubtitle: context.l10n.selectPreferredTrackingAndMediaProvider,
       customWidget: Column(
         mainAxisSize: MainAxisSize.min,
         children: services.asMap().entries.map((entry) {
@@ -123,16 +131,45 @@ class SettingsSheet extends StatelessWidget {
                       height: 22,
                       color: Colors.white,
                     )
-                  : const Icon(
-                      Icons.extension_rounded,
+                  : Icon(
+                      service['type'] == ServicesType.offline
+                          ? Icons.folder_copy_outlined
+                          : Icons.extension_rounded,
                       size: 22,
                       color: Colors.white,
                     ),
               title: service['name'] as String,
               subtitle: service['desc'] as String,
-              showChevron: !isSelected,
-              trailing: isSelected
-                  ? Container(
+              showChevron: false,
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    icon: Icon(
+                      Icons.settings_outlined,
+                      size: 20,
+                      color: colors.onSurface.opaque(0.75, iReallyMeanIt: true),
+                    ),
+                    tooltip: context.l10n.serviceSettings,
+                    onPressed: () {
+                      final type = service['type'] as ServicesType;
+                      Get.back();
+                      switch (type) {
+                        case ServicesType.anilist:
+                          navigate(() => const SettingsServices(initialTab: 1));
+                        case ServicesType.mal:
+                          navigate(() => const SettingsServices(initialTab: 2));
+                        case ServicesType.simkl:
+                          navigate(() => const SettingsServices(initialTab: 3));
+                        case ServicesType.extensions:
+                          navigate(() => const SettingsExtensions());
+                        case ServicesType.offline:
+                          navigate(() => const LocalLibraryPage());
+                      }
+                    },
+                  ),
+                  if (isSelected)
+                    Container(
                       width: 22,
                       height: 22,
                       decoration: BoxDecoration(
@@ -145,7 +182,14 @@ class SettingsSheet extends StatelessWidget {
                         color: colors.onPrimary,
                       ),
                     )
-                  : null,
+                  else
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 20,
+                      color: colors.onSurface.opaque(0.5, iReallyMeanIt: true),
+                    ),
+                ],
+              ),
               onTap: () {
                 serviceHandler.changeService(
                   service['type'] as ServicesType,
@@ -250,7 +294,7 @@ class SettingsSheet extends StatelessWidget {
                       ),
                       const SizedBox(width: 5),
                       AnymeXText(
-                        isLoggedIn ? 'Logout' : 'Login',
+                        isLoggedIn ? context.l10n.logoutAction : context.l10n.login,
                         size: 12,
                         variant: TextVariant.semiBold,
                         color: isLoggedIn ? colors.error : colors.primary,
@@ -342,7 +386,7 @@ class SettingsSheet extends StatelessWidget {
     return AnymeXTile(
       icon: HugeIcons.strokeRoundedAiSetting,
       title: currentService,
-      subtitle: 'CURRENT PROVIDER',
+      subtitle: context.l10n.currentProvider,
       borderRadius: BorderRadius.circular(16),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
@@ -387,7 +431,7 @@ class SettingsSheet extends StatelessWidget {
           AnymeXTile(
             icon: IconlyLight.profile,
             title: context.l10n.viewProfile,
-            subtitle: 'Profile stats & user activities',
+            subtitle: context.l10n.profileStatsUserActivities,
             onTap: () {
               Get.back();
               navigate(() => const ProfilePage());
@@ -398,8 +442,8 @@ class SettingsSheet extends StatelessWidget {
                 (Platform.isWindows || Platform.isMacOS || Platform.isLinux)))
           AnymeXTile(
             icon: Icons.extension_rounded,
-            title: 'Extensions',
-            subtitle: 'Manage sources & plugins',
+            title: context.l10n.navExtensions,
+            subtitle: context.l10n.manageSourcesPlugins,
             trailing: extensionCount > 0
                 ? Container(
                     padding:
@@ -409,7 +453,7 @@ class SettingsSheet extends StatelessWidget {
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: AnymeXText(
-                      '$extensionCount Updates',
+                      context.l10n.updates(extensionCount.toString()),
                       size: 11,
                       variant: TextVariant.bold,
                       color: colors.onError,
@@ -423,8 +467,8 @@ class SettingsSheet extends StatelessWidget {
           ),
         AnymeXTile(
           icon: HugeIcons.strokeRoundedDownload04,
-          title: 'Downloads',
-          subtitle: 'Saved offline episodes & chapters',
+          title: context.l10n.labelDownloads,
+          subtitle: context.l10n.savedOfflineEpisodesChapters,
           onTap: () {
             Get.back();
             navigate(() => const DownloadScreen());
@@ -432,17 +476,17 @@ class SettingsSheet extends StatelessWidget {
         ),
         AnymeXTile(
           icon: Iconsax.document_download,
-          title: 'Local Media',
-          subtitle: 'Watch video files from device storage',
+          title: context.l10n.localMedia,
+          subtitle: context.l10n.watchVideoFilesFromDeviceStorage,
           onTap: () {
             Get.back();
-            navigate(() => const WatchOffline());
+            navigate(() => const LocalLibraryPage());
           },
         ),
         AnymeXTile(
           icon: Icons.people_rounded,
           title: context.l10n.watchTogether,
-          subtitle: 'Sync watch party with friends',
+          subtitle: context.l10n.syncWatchPartyWithFriends,
           onTap: () {
             Get.back();
             navigate(() => const WatchiumPage());
@@ -452,22 +496,22 @@ class SettingsSheet extends StatelessWidget {
               icon: settingsController.isIncognito.value
                   ? Iconsax.eye_slash
                   : Iconsax.eye,
-              title: 'Incognito Mode',
-              subtitle: 'Pause watch history and sync',
+              title: context.l10n.incognitoMode,
+              subtitle: context.l10n.pauseWatchHistoryAndSync,
               value: settingsController.isIncognito.value,
               onChanged: (_) {
                 settingsController.toggleIncognito();
                 snackBar(
                   settingsController.isIncognito.value
-                      ? 'Incognito mode enabled. History & sync paused.'
-                      : 'Incognito mode disabled.',
+                      ? context.l10n.incognitoEnabled2
+                      : context.l10n.incognitoDisabled2,
                 );
               },
             )),
         AnymeXTile(
           icon: Iconsax.setting,
-          title: 'Settings',
-          subtitle: 'Appearance, player & network',
+          title: context.l10n.labelSettings,
+          subtitle: context.l10n.appearancePlayerNetwork,
           onTap: () {
             Get.back();
             navigate(() => const SettingsPage());

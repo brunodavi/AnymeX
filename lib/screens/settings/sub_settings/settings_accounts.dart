@@ -3,7 +3,7 @@ import 'package:anymex/controllers/service_handler/service_handler.dart';
 import 'package:anymex/controllers/services/storage/anymex_cache_manager.dart';
 import 'package:anymex/database/data_keys/keys.dart';
 import 'package:anymex/models/Service/online_service.dart';
-import 'package:anymex/screens/settings/sub_settings/settings_anilist_api.dart';
+import 'package:anymex/screens/settings/sub_settings/settings_services.dart';
 import 'package:anymex/services/commentum_service.dart';
 import 'package:anymex/utils/function.dart';
 import 'package:anymex/utils/theme_extensions.dart';
@@ -26,11 +26,16 @@ class SettingsAccounts extends StatefulWidget {
 
 class _SettingsAccountsState extends State<SettingsAccounts> {
   late bool shouldAskForPermission;
+  late bool autoSwitchToComplete;
+  late bool promptToRateOnCompletion;
 
   @override
   void initState() {
     super.initState();
     shouldAskForPermission = General.shouldAskForTrack.get<bool>(true);
+    autoSwitchToComplete = General.autoSwitchToComplete.get<bool>(true);
+    promptToRateOnCompletion =
+        General.promptToRateOnCompletion.get<bool>(true);
     _autoSyncLinkedAccounts();
   }
 
@@ -83,7 +88,7 @@ class _SettingsAccountsState extends State<SettingsAccounts> {
   ) {
     AnymeXDialog(
       title: context.l10n.logOut,
-      message: 'Are you sure you want to log out from $title?',
+      message: context.l10n.areYouSureYouWantTo4(title.toString()),
       confirmText: context.l10n.logOut,
       cancelText: context.l10n.cancel,
       onConfirm: () => service.logout(),
@@ -154,7 +159,7 @@ class _SettingsAccountsState extends State<SettingsAccounts> {
       return AnymeXTile(
         leading: _buildServiceIcon(context, avatar, isLogged, serviceIcon),
         title: title,
-        subtitle: isLogged ? 'Connected as $username' : 'Not connected',
+        subtitle: isLogged ? context.l10n.connectedAs(username) : context.l10n.notConnected,
         subtitleStyle: isLogged
             ? TextStyle(
                 color: colors.primary,
@@ -163,9 +168,15 @@ class _SettingsAccountsState extends State<SettingsAccounts> {
             : null,
         showChevron: !isLogged,
         onTap: isLogged
-            ? (title.toLowerCase() == 'anilist'
-                ? () => navigate(() => const SettingsAnilistApi())
-                : null)
+            ? () {
+                final tab = switch (title.toLowerCase()) {
+                  'anilist' => 1,
+                  'myanimelist' => 2,
+                  'simkl' => 3,
+                  _ => 0,
+                };
+                navigate(() => SettingsServices(initialTab: tab));
+              }
             : () async {
                 await service.login(context);
                 _autoSyncLinkedAccounts();
@@ -174,13 +185,19 @@ class _SettingsAccountsState extends State<SettingsAccounts> {
             ? Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (title.toLowerCase() == 'anilist')
-                    IconButton(
-                      icon: const Icon(Icons.settings_outlined, size: 20),
-                      tooltip: context.l10n.anilistSettings2,
-                      onPressed: () =>
-                          navigate(() => const SettingsAnilistApi()),
-                    ),
+                  IconButton(
+                    icon: const Icon(Icons.settings_outlined, size: 20),
+                    tooltip: 'Service Settings',
+                    onPressed: () {
+                      final tab = switch (title.toLowerCase()) {
+                        'anilist' => 1,
+                        'myanimelist' => 2,
+                        'simkl' => 3,
+                        _ => 0,
+                      };
+                      navigate(() => SettingsServices(initialTab: tab));
+                    },
+                  ),
                   IconButton(
                     icon: Icon(Icons.logout_rounded,
                         size: 20, color: colors.error),
@@ -235,7 +252,7 @@ class _SettingsAccountsState extends State<SettingsAccounts> {
 
     return AnymeXScaffold(
       showHeader: true,
-      headerTitle: 'Tracking Accounts',
+      headerTitle: context.l10n.trackingAccounts,
       body: Builder(
         builder: (ctx) => ScrollWrapper(
           comfortPadding: false,
@@ -255,18 +272,43 @@ class _SettingsAccountsState extends State<SettingsAccounts> {
             ),
             const SizedBox(height: 16),
             AnymeXSectionBuilder(
-              title: 'Tracking Behavior',
+              title: context.l10n.trackingBehavior,
               children: [
                 AnymeXTile.toggle(
                   icon: Icons.touch_app_rounded,
-                  title: 'Ask for tracking permission',
+                  title: context.l10n.askForTrackingPermission,
                   subtitle:
-                      'If enabled, AnymeX will ask before updating your tracking progress; otherwise it tracks automatically.',
+                      context.l10n.ifEnabledAnymexWillAsk,
                   value: shouldAskForPermission,
                   onChanged: (e) {
                     setState(() {
                       shouldAskForPermission = e;
                       General.shouldAskForTrack.set(e);
+                    });
+                  },
+                ),
+                AnymeXTile.toggle(
+                  icon: Icons.check_circle_outline_rounded,
+                  title: context.l10n.autoSwitchToComplete,
+                  subtitle:
+                      context.l10n.automaticallyMarkCompletedWhenFinished,
+                  value: autoSwitchToComplete,
+                  onChanged: (e) {
+                    setState(() {
+                      autoSwitchToComplete = e;
+                      General.autoSwitchToComplete.set(e);
+                    });
+                  },
+                ),
+                AnymeXTile.toggle(
+                  icon: Icons.star_rate_rounded,
+                  title: context.l10n.rateAndCompletePopup,
+                  subtitle: context.l10n.promptToRateAfterFinalEpisode,
+                  value: promptToRateOnCompletion,
+                  onChanged: (e) {
+                    setState(() {
+                      promptToRateOnCompletion = e;
+                      General.promptToRateOnCompletion.set(e);
                     });
                   },
                 ),

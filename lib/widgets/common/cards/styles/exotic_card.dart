@@ -1,3 +1,4 @@
+import 'package:get/get.dart';
 import 'package:anymex/controllers/settings/methods.dart';
 import 'package:anymex/controllers/settings/settings.dart';
 import 'package:anymex/utils/extension_utils.dart';
@@ -6,9 +7,11 @@ import 'package:anymex/utils/theme_extensions.dart';
 import 'package:anymex/widgets/common/cards/base_card.dart';
 import 'package:anymex/widgets/common/cards/card_components.dart';
 import 'package:anymex/widgets/common/cards/media_card_registry.dart';
+import 'package:anymex/widgets/anymex_widgets/anymex_border.dart';
 import 'package:anymex/widgets/anymex_widgets/anymex_text.dart';
 import 'package:anymex_extension_runtime_bridge/Models/Source.dart';
 import 'package:flutter/material.dart';
+import 'package:anymex/l10n/l10n_extension.dart';
 
 class ExoticCardStyle implements MediaCardStyle {
   @override
@@ -16,7 +19,7 @@ class ExoticCardStyle implements MediaCardStyle {
   @override
   String get displayName => 'Exotic';
   @override
-  String get description => 'Bordered card with glowing shadow and vibrant action banner.';
+  String get description => Get.context!.l10n.cardExoticDesc;
 
   @override
   double getHeight(bool isDesktop) =>
@@ -80,17 +83,24 @@ class ExoticCard extends CarouselCard {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
-            child: MediaPoster(
-              imageUrl: itemData.poster ?? '',
-              heroTag: tag,
-              radius: 12,
-              border: Border.all(
-                color: primaryColor.opaque(0.3, iReallyMeanIt: true),
-                width: 2,
-              ),
-              sourceId: itemData.source,
-              isAnime: type == ItemType.anime,
-              cacheWidth: (cardW * 3.0).round(),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                MediaPoster(
+                  imageUrl: itemData.poster ?? '',
+                  heroTag: tag,
+                  radius: 12,
+                  border: AnymeXBorder.boxBorder(
+                    context,
+                    width: 1.5,
+                    specularColor: primaryColor.opaque(0.7, iReallyMeanIt: true),
+                  ),
+                  sourceId: itemData.source,
+                  isAnime: type == ItemType.anime,
+                  cacheWidth: (cardW * 3.0).round(),
+                ),
+                buildScoreBadge(context, variant, top: 8, right: 8),
+              ],
             ),
           ),
           if (shouldShowTitle()) ...[
@@ -135,7 +145,7 @@ class ExoticCard extends CarouselCard {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (variant == DataVariant.library) ...[
-            AnymeXText(!type.isAnime ? 'Chapter ' : 'Episode ',
+            AnymeXText(!type.isAnime ? context.l10n.chapter : context.l10n.episode5,
               size: 12,
               color: context.colors.onPrimary,
               variant: TextVariant.bold,

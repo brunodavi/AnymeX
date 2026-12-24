@@ -1,5 +1,4 @@
 import 'package:anymex/l10n/l10n_extension.dart';
-import 'package:get/get.dart';
 import 'dart:io';
 import 'package:anymex/screens/extensions/ExtensionScreen.dart';
 import 'package:anymex/utils/function.dart';
@@ -51,8 +50,8 @@ class NoSourceSelectedWidget extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           AnymeXText(isMobile
-                ? 'Install a source extension to start browsing content.'
-                : 'Go back to the home page and install a source extension.',
+                ? context.l10n.installSourceToBrowse
+                : context.l10n.goBackHomeInstallSource,
             size: 13,
             color: colors.onSurface.opaque(0.55, iReallyMeanIt: true),
             textAlign: TextAlign.center,
@@ -81,7 +80,7 @@ class NoSourceSelectedWidget extends StatelessWidget {
                   color: colors.onPrimary,
                 ),
                 const SizedBox(width: 8),
-                AnymeXText(isMobile ? 'Browse Extensions' : 'Go to Home',
+                AnymeXText(isMobile ? context.l10n.browseExtensions : context.l10n.goToHome,
                   variant: TextVariant.semiBold,
                   size: 14,
                   color: colors.onPrimary,

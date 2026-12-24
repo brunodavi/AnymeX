@@ -1,7 +1,9 @@
 import 'package:anymex/l10n/l10n_extension.dart';
 import 'package:get/get.dart';
 import 'package:anymex/controllers/services/storage/storage_manager_service.dart';
+import 'package:anymex/screens/settings/sub_settings/settings_backup.dart';
 import 'package:anymex/utils/theme_extensions.dart';
+import 'package:anymex/widgets/anymex_widgets/anymex_tabbar.dart';
 import 'package:anymex/widgets/common/anymex_scaffold.dart';
 import 'package:anymex/widgets/anymex_widgets/anymex_section_builder.dart';
 import 'package:anymex/widgets/anymex_widgets/anymex_tile.dart';
@@ -24,6 +26,7 @@ class _SettingsStorageManagerState extends State<SettingsStorageManager> {
   bool _isRunningAction = false;
   int _imageCacheBytes = 0;
   late double _thresholdGb;
+  int _selectedTab = 0;
 
   @override
   void initState() {
@@ -87,28 +90,28 @@ class _SettingsStorageManagerState extends State<SettingsStorageManager> {
                 children: [
                   AnymeXTile.checkbox(
                     title: context.l10n.cachedImages,
-                    subtitle: 'App posters, icons, avatars. Size: ${_service.formatBytes(imageSize)}',
+                    subtitle: context.l10n.appPostersIconsAvatarsSize((_service.formatBytes(imageSize)).toString()),
                     value: deleteImages,
                     onChanged: (v) => setDialogState(() => deleteImages = v),
                   ),
                   const SizedBox(height: 8),
                   AnymeXTile.checkbox(
                     title: context.l10n.torrentStreamCache,
-                    subtitle: 'Temporary video chunks. Size: ${_service.formatBytes(torrentSize)}',
+                    subtitle: context.l10n.temporaryVideoChunksSize((_service.formatBytes(torrentSize)).toString()),
                     value: deleteTorrents,
                     onChanged: (v) => setDialogState(() => deleteTorrents = v),
                   ),
                   const SizedBox(height: 8),
                   AnymeXTile.checkbox(
                     title: context.l10n.novelSnapshots,
-                    subtitle: 'Downloaded web novel pages. Size: ${_service.formatBytes(snapshotSize)}',
+                    subtitle: context.l10n.downloadedWebNovelPagesSize((_service.formatBytes(snapshotSize)).toString()),
                     value: deleteSnapshots,
                     onChanged: (v) => setDialogState(() => deleteSnapshots = v),
                   ),
                   const SizedBox(height: 8),
                   AnymeXTile.checkbox(
                     title: context.l10n.otherTemporaryFiles,
-                    subtitle: 'Logs, temp downloads. Size: ${_service.formatBytes(otherTempSize)}',
+                    subtitle: context.l10n.logsTempDownloadsSize((_service.formatBytes(otherTempSize)).toString()),
                     value: deleteOther,
                     onChanged: (v) => setDialogState(() => deleteOther = v),
                   ),
@@ -139,7 +142,7 @@ class _SettingsStorageManagerState extends State<SettingsStorageManager> {
       await _refresh();
       snackBar(Get.context!.l10n.selectedCacheCleared);
     } catch (e) {
-      snackBar('Failed to clear cache: $e');
+      snackBar(Get.context!.l10n.failedToClearCache(e.toString()));
     } finally {
       if (mounted) setState(() => _isRunningAction = false);
     }
@@ -169,7 +172,7 @@ class _SettingsStorageManagerState extends State<SettingsStorageManager> {
         Navigator.of(context).popUntil((route) => route.isFirst);
       }
     } catch (e) {
-      snackBar('Factory reset failed: $e');
+      snackBar(Get.context!.l10n.factoryResetFailed(e.toString()));
     } finally {
       if (mounted) setState(() => _isRunningAction = false);
     }
@@ -191,7 +194,26 @@ class _SettingsStorageManagerState extends State<SettingsStorageManager> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      AnymeXSectionBuilder(
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 16),
+                        child: AnymeXTabBar(
+                          selectTabs: [
+                            context.l10n.storageManager,
+                            context.l10n.backup,
+                          ],
+                          icons: const [
+                            Icons.storage_rounded,
+                            Icons.backup_rounded,
+                          ],
+                          selectedIndex: _selectedTab,
+                          theme: AnymeXTabBarTheme.expandingCapsule,
+                          size: AnymeXTabBarSize.s,
+                          onTabSelected: (idx) =>
+                              setState(() => _selectedTab = idx),
+                        ),
+                      ),
+                      if (_selectedTab == 0) ...[
+                        AnymeXSectionBuilder(
                         title: context.l10n.cacheOverview,
                         children: [
                           Container(
@@ -233,7 +255,7 @@ class _SettingsStorageManagerState extends State<SettingsStorageManager> {
                                       ),
                                       const SizedBox(height: 8),
                                       AnymeXText(
-                                        'Threshold: ${_thresholdGb.toStringAsFixed(1)} GB',
+                                        context.l10n.thresholdGb(_thresholdGb.toStringAsFixed(1)),
                                         style: TextStyle(
                                           color: context.colors.onSurfaceVariant,
                                         ),
@@ -296,6 +318,8 @@ class _SettingsStorageManagerState extends State<SettingsStorageManager> {
                           ),
                         ],
                       ),
+                      ] else
+                        const BackupRestorePage(embedded: true),
                     ],
                   ),
                 )

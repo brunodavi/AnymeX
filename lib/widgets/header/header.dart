@@ -10,6 +10,7 @@ import 'package:anymex/database/data_keys/keys.dart';
 import 'package:anymex/controllers/services/anilist/anilist_auth.dart';
 import 'package:anymex/services/commentum_service.dart';
 import 'package:anymex/screens/profile/profile_page.dart';
+import 'package:anymex/screens/search/search_view.dart';
 import 'package:anymex/screens/library/controller/library_controller.dart';
 import 'package:anymex/utils/function.dart';
 import 'package:anymex/utils/theme_extensions.dart';
@@ -279,7 +280,26 @@ Header _buildHeaderFromType({
         leading: const HeaderLogoButton(),
         titleWidget: const HeaderHomeTitle(),
         subtitleWidget: const HeaderHomeSubtitle(),
-        actions: const [HeaderProfileAvatar()],
+        actions: [
+          Builder(
+            builder: (ctx) {
+              final isDesktop = MediaQuery.sizeOf(ctx).width > 600;
+              final isOffline =
+                  Get.find<ServiceHandler>().serviceType.value ==
+                      ServicesType.offline;
+              if (isDesktop) {
+                if (isOffline) return const SizedBox.shrink();
+                return HeaderActionButton(
+                  icon: IconlyLight.search,
+                  onTap: () => navigate(
+                    () => const SearchPage(searchTerm: '', isManga: false),
+                  ),
+                );
+              }
+              return const HeaderProfileAvatar();
+            },
+          ),
+        ],
         bottom: bottom,
       );
     case PageType.anime:
@@ -535,14 +555,14 @@ class HeaderSearchBar extends StatelessWidget {
   final TextEditingController controller;
   final ValueChanged<String> onChanged;
   final VoidCallback onClose;
-  final String hintText;
+  final String? hintText;
 
   const HeaderSearchBar({
     super.key,
     required this.controller,
     required this.onChanged,
     required this.onClose,
-    this.hintText = 'Search...',
+    this.hintText,
   });
 
   @override
@@ -573,7 +593,7 @@ class HeaderSearchBar extends StatelessWidget {
             autofocus: true,
             style: const TextStyle(fontSize: 14, fontFamily: 'Linotte'),
             decoration: InputDecoration(
-              hintText: hintText,
+              hintText: hintText ?? context.l10n.searchEllipsis,
               hintStyle: TextStyle(
                 color: context.colors.onSurface.withOpacity(0.4),
                 fontSize: 14,
@@ -670,8 +690,16 @@ class HeaderHomeTitle extends StatelessWidget {
   Widget build(BuildContext context) {
     final serviceHandler = Get.find<ServiceHandler>();
     return Obx(() {
-      final name = serviceHandler.isLoggedIn.value &&
-              (serviceHandler.profileData.value.name?.isNotEmpty ?? false)
+      final isAnilistLoggedIn =
+          serviceHandler.serviceType.value == ServicesType.anilist &&
+              serviceHandler.isLoggedIn.value;
+      if (!isAnilistLoggedIn) {
+        return HeaderTitle(
+          title: context.l10n.anymex,
+          color: color ?? Theme.of(context).colorScheme.primary,
+        );
+      }
+      final name = (serviceHandler.profileData.value.name?.isNotEmpty ?? false)
           ? serviceHandler.profileData.value.name!
           : context.l10n.guest;
       final greeting = context.l10n.hey.trim();
@@ -710,11 +738,20 @@ class HeaderHomeSubtitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final formatted = _formatSubtitle(context.l10n.whatAreWeDoingToday);
-    return HeaderSubtitle(
-      subtitle: formatted,
-      color: color,
-    );
+    final serviceHandler = Get.find<ServiceHandler>();
+    return Obx(() {
+      final isAnilistLoggedIn =
+          serviceHandler.serviceType.value == ServicesType.anilist &&
+              serviceHandler.isLoggedIn.value;
+      if (!isAnilistLoggedIn) {
+        return const HeaderGreetingSubtitle();
+      }
+      final formatted = _formatSubtitle(context.l10n.whatAreWeDoingToday);
+      return HeaderSubtitle(
+        subtitle: formatted,
+        color: color,
+      );
+    });
   }
 }
 
@@ -738,7 +775,7 @@ class _LibrarySettingsSheetState extends State<LibrarySettingsSheet>
   late final TabController _tabController;
   int _selectedIndex = 0;
 
-  static const _tabs = ['Sort Options', 'Layout Settings'];
+  List<String> get _tabs => [Get.context!.l10n.sortOptions, Get.context!.l10n.layoutSettings];
 
   void _onTabChanged() {
     if (!mounted) return;
@@ -969,11 +1006,11 @@ class _LibrarySettingsSheetState extends State<LibrarySettingsSheet>
   String _getLastReadTitle(LibraryController controller) {
     switch (controller.type.value) {
       case ItemType.anime:
-        return 'Last Watched';
+        return context.l10n.lastWatched;
       case ItemType.manga:
-        return 'Last Read';
+        return context.l10n.lastRead;
       case ItemType.novel:
-        return 'Last Read';
+        return context.l10n.lastRead;
     }
   }
 
@@ -990,8 +1027,8 @@ class _LibrarySettingsSheetState extends State<LibrarySettingsSheet>
 
   String _getProgressTitle(LibraryController controller) {
     return controller.type.value == ItemType.anime
-        ? 'Watch Progress'
-        : 'Read Progress';
+        ? context.l10n.watchProgress
+        : context.l10n.readProgress;
   }
 }
 

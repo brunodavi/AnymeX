@@ -1,3 +1,4 @@
+import 'package:anymex/l10n/l10n_extension.dart';
 import 'package:anymex/controllers/media_mode_controller.dart';
 import 'package:anymex/controllers/offline/offline_storage_controller.dart';
 import 'package:anymex/controllers/settings/methods.dart';
@@ -84,10 +85,8 @@ class _HomeContinueWatchingBarState extends State<HomeContinueWatchingBar> {
     final theme = Theme.of(context);
 
     return Obx(() {
-      final validItems = mediaModeController.animeHistory
-          .where((e) => e.currentEpisode != null)
-          .take(10)
-          .toList();
+      final validItems =
+          mediaModeController.continueWatchingAnime.take(10).toList();
 
       if (validItems.isEmpty) return const SizedBox.shrink();
 
@@ -170,10 +169,10 @@ class _HomeContinueWatchingBarState extends State<HomeContinueWatchingBar> {
 
     final displayTitle = hasSpecificTitle
         ? (animeName.isNotEmpty
-            ? '$animeName • EP $episodeNumber - $rawEpisodeTitle'
-            : 'EP $episodeNumber - $rawEpisodeTitle')
+            ? context.l10n.continueNameEpTitle(animeName, episodeNumber.toString(), rawEpisodeTitle)
+            : context.l10n.continueEpTitle(episodeNumber.toString(), rawEpisodeTitle))
         : (animeName.isNotEmpty
-            ? '$animeName • Episode $episodeNumber'
+            ? context.l10n.continueNameEpisode(animeName, episodeNumber.toString())
             : 'Episode $episodeNumber');
 
     final current = episode.timeStampInMilliseconds ?? 0;

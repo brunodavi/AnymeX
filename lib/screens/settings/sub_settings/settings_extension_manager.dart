@@ -2,6 +2,7 @@ import 'package:anymex/l10n/l10n_extension.dart';
 import 'dart:io';
 
 import 'package:anymex/screens/extensions/widgets/plugin_manager.dart';
+import 'package:anymex/services/crash_detector.dart';
 import 'package:anymex/utils/function.dart';
 import 'package:anymex/utils/theme_extensions.dart';
 import 'package:anymex/widgets/common/anymex_scaffold.dart';
@@ -137,6 +138,8 @@ class _SettingsExtensionManagerState extends State<SettingsExtensionManager> {
 
     setState(() => _isSyncingLocalApk = true);
     try {
+      await CrashDetector.setBridgeBlocked(false);
+      await CrashDetector.restoreRuntimeHostApk();
       final oldVersion = _installedVersion;
       final synced = await _pluginManager.syncLocalApk(apkPath);
       if (mounted && synced) {
@@ -158,7 +161,20 @@ class _SettingsExtensionManagerState extends State<SettingsExtensionManager> {
     final bridge = AnymeXRuntimeBridge.controller;
     if (bridge.isDownloading.value) return;
     try {
-      await AnymeXRuntimeBridge.setupRuntime(force: true);
+      await CrashDetector.setBridgeBlocked(false);
+      await CrashDetector.restoreRuntimeHostApk();
+      final isBeta = await _pluginManager.isBetaChannel();
+      final release = await _pluginManager.fetchLatestRelease(isBeta: isBeta);
+      await AnymeXRuntimeBridge.setupRuntime(
+        customDownloadUrl: release?.asset.downloadUrl.isNotEmpty == true
+            ? release!.asset.downloadUrl
+            : null,
+        force: true,
+        isBeta: isBeta,
+      );
+      if (release != null) {
+        _pluginManager.persistInstalledRelease(release);
+      }
       _checkStorageStatus();
       if (mounted) {
         setState(() {
@@ -179,7 +195,7 @@ class _SettingsExtensionManagerState extends State<SettingsExtensionManager> {
         }
       }
     } catch (error) {
-      if (mounted) errorSnackBar('Re-download failed: $error');
+      if (mounted) errorSnackBar(context.l10n.reDownloadFailed(error.toString()));
     }
   }
 
@@ -320,16 +336,16 @@ class _SettingsExtensionManagerState extends State<SettingsExtensionManager> {
             .onRuntimeBridgeInitialization(force: true);
         if (mounted) {
           successSnackBar(
-              'Rollback to ${release.tagName} successful. Restart app to apply.');
+              context.l10n.rollbackSuccessfulRestart(release.tagName));
         }
       } else {
         if (mounted) {
           snackBar(
-              'Rollback to ${release.tagName} downloaded. Please restart the app to apply.');
+              context.l10n.rollbackToDownloadedPleaseRestart(release.tagName));
         }
       }
     } catch (error) {
-      if (mounted) errorSnackBar('Rollback failed: $error');
+      if (mounted) errorSnackBar(context.l10n.rollbackFailed(error.toString()));
     }
   }
 
@@ -374,11 +390,11 @@ class _SettingsExtensionManagerState extends State<SettingsExtensionManager> {
                           AnymeXTile(
                             icon: Icons.cloud_download_rounded,
                             title: hasInstalled
-                                ? 'Update Plugin'
-                                : 'Download the Plugin',
+                                ? context.l10n.updatePlugin
+                                : context.l10n.downloadThePlugin,
                             subtitle: hasInstalled
-                                ? 'Check and install the latest plugin update from Github'
-                                : 'Automatically download and install the latest plugin version',
+                                ? context.l10n.checkInstallLatestPluginUpdate
+                                : context.l10n.autoDownloadInstallLatestPlugin,
                             onTap: hasInstalled
                                 ? (_isCheckingUpdate
                                     ? null
@@ -398,11 +414,11 @@ class _SettingsExtensionManagerState extends State<SettingsExtensionManager> {
                           AnymeXTile(
                             icon: Icons.install_mobile_rounded,
                             title: Platform.isAndroid
-                                ? 'Load Plugin APK from Storage'
-                                : 'Load Plugin JAR from Storage',
+                                ? context.l10n.loadPluginApkFromStorage
+                                : context.l10n.loadPluginJarFromStorage,
                             subtitle: Platform.isAndroid
-                                ? 'Select a runtime APK from local storage to manually install'
-                                : 'Select a runtime JAR from local storage to manually install',
+                                ? context.l10n.selectRuntimeApkFromStorage
+                                : context.l10n.selectRuntimeJarFromStorage,
                             onTap:
                                 _isSyncingLocalApk ? null : _syncLocalApk,
                             trailing: _isSyncingLocalApk
@@ -416,6 +432,16 @@ class _SettingsExtensionManagerState extends State<SettingsExtensionManager> {
                                   )
                                 : null,
                           ),
+                          if (Platform.isAndroid &&
+                              CrashDetector.isBridgeBlocked.value)
+                            AnymeXTile(
+                              icon: Icons.shield_outlined,
+                              title: context.l10n.enableRetryRuntimeHost,
+                              subtitle:
+                                  context.l10n.autoLoadStoppedAfterCrash,
+                              onTap: () =>
+                                  CrashDetector.restoreAndRetryRuntimeHost(),
+                            ),
                           if (hasInstalled || bridge.error.value.isNotEmpty)
                             AnymeXTile(
                               icon: Icons.refresh_rounded,
@@ -482,32 +508,32 @@ class _SettingsExtensionManagerState extends State<SettingsExtensionManager> {
                   : colors.onErrorContainer;
 
       final statusTitle = isBusy
-          ? 'Downloading Plugin...'
+          ? context.l10n.downloadingPluginEllipsis
           : hasError
-              ? 'Failed to Load Bridge'
+              ? context.l10n.failedToLoadBridge
               : isOperational
                   ? (_isLoadedFromStorage.value
-                      ? 'Loaded from Storage'
-                      : 'Plugin Installed')
+                      ? context.l10n.loadedFromStorage
+                      : context.l10n.pluginInstalled)
                   : _needsRestart
-                      ? 'Restart Required'
+                      ? context.l10n.restartRequired
                       : hasInstalledFiles
-                          ? 'Plugin Not Ready'
-                          : 'Plugin Not Installed';
+                          ? context.l10n.pluginNotReady
+                          : context.l10n.pluginNotInstalled;
 
       final statusSubtitle = isBusy
           ? status
           : hasError
-              ? 'Extension bridge encountered an error'
+              ? context.l10n.extensionBridgeError
               : isOperational
                   ? (_isLoadedFromStorage.value
-                      ? 'Using local storage APK'
-                      : 'Aniyomi & Cloudstream ready')
+                      ? context.l10n.usingLocalStorageApk
+                      : context.l10n.aniyomiCloudstreamReady)
                   : _needsRestart
-                      ? 'Restart the app to apply plugin changes'
+                      ? context.l10n.restartAppToApplyPluginChanges
                       : hasInstalledFiles
-                          ? 'Bridge is not running. Please restart or rollback'
-                          : 'Install runtime plugin to unlock Aniyomi & Cloudstream';
+                          ? context.l10n.bridgeNotRunningRestartRollback
+                          : context.l10n.installRuntimePluginUnlock;
 
       return Container(
         width: double.infinity,
@@ -632,7 +658,7 @@ class _SettingsExtensionManagerState extends State<SettingsExtensionManager> {
                 const SizedBox(height: 8),
                 _buildMetaRow(
                     colors,
-                    'Release',
+                    context.l10n.releaseLabel,
                     _installedReleaseTitle.isNotEmpty
                         ? _installedReleaseTitle
                         : 'Unknown'),
@@ -755,7 +781,7 @@ class _SettingsExtensionManagerState extends State<SettingsExtensionManager> {
       if (children.isNotEmpty) {
         settingsList.add(
           AnymeXSectionBuilder(
-            title: '${manager.name} Settings',
+            title: context.l10n.settings2(manager.name.toString()),
             children: children,
           ),
         );
@@ -780,7 +806,7 @@ class _SettingsExtensionManagerState extends State<SettingsExtensionManager> {
           content: TextField(
             controller: controller,
             decoration: InputDecoration(
-              border: OutlineInputBorder(),
+              border: const OutlineInputBorder(),
               labelText: context.l10n.enterValue,
             ),
           ),

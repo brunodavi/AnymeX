@@ -116,9 +116,6 @@ class _ProfilePageState extends State<ProfilePage>
     _fetchActivities();
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (Platform.isWindows && mounted) {
-        AnymeXTitleBar.isTransparent.value = true;
-      }
       if (paletteUrl.isNotEmpty && !_paletteCache.containsKey(paletteUrl)) {
         _extractDominantColor(paletteUrl);
       }
@@ -127,11 +124,6 @@ class _ProfilePageState extends State<ProfilePage>
 
   @override
   void dispose() {
-    if (Platform.isWindows) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        AnymeXTitleBar.isTransparent.value = false;
-      });
-    }
     _bannerController.dispose();
 
     super.dispose();
@@ -197,7 +189,7 @@ class _ProfilePageState extends State<ProfilePage>
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: AnymeXText(context.l10n.activityRefreshed),
-        duration: Duration(milliseconds: 1200),
+        duration: const Duration(milliseconds: 1200),
       ),
     );
   }
@@ -433,6 +425,25 @@ class _ProfilePageState extends State<ProfilePage>
             color: gradientBgColor,
           );
         }
+        if (blurAmount <= 0) {
+          return ColorFiltered(
+            colorFilter: ColorFilter.matrix([
+              brightness, 0, 0, 0, 0,
+              0, brightness, 0, 0, 0,
+              0, 0, brightness, 0, 0,
+              0, 0, 0, 1, 0,
+            ]),
+            child: AnymeXImage(
+              imageUrl: blurSourceUrl,
+              errorImage: blurFallbackUrl,
+              radius: 0,
+              fit: BoxFit.cover,
+              width: double.infinity,
+              height: height ?? double.infinity,
+              color: blurColor,
+            ),
+          );
+        }
         return isBaked
             ? BakedBlurImage(
                 url: blurSourceUrl,
@@ -664,7 +675,8 @@ class _ProfilePageState extends State<ProfilePage>
                         return true;
                       } catch (e) {
                         if (context.mounted) {
-                          String errorMessage = 'Failed to post status.';
+                          String errorMessage =
+                              Get.context!.l10n.failedToPostStatus;
                           final errStr = e.toString();
                           if (errStr.contains('validation')) {
                             errorMessage =
@@ -900,11 +912,11 @@ class _ProfilePageState extends State<ProfilePage>
                     ),
                   if (!_hasMoreActivities && _activities.isNotEmpty)
                     Padding(
-                      padding: EdgeInsets.symmetric(vertical: 20),
+                      padding: const EdgeInsets.symmetric(vertical: 20),
                       child: Center(
                         child: AnymeXText(
                           context.l10n.noMoreActivities,
-                          style: TextStyle(fontSize: 12, color: Colors.grey),
+                          style: const TextStyle(fontSize: 12, color: Colors.grey),
                         ),
                       ),
                     ),
@@ -939,7 +951,7 @@ class _ProfilePageState extends State<ProfilePage>
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: AnymeXText(context.l10n.activityDeleted),
-        duration: Duration(milliseconds: 1200),
+        duration: const Duration(milliseconds: 1200),
       ),
     );
   }
@@ -1140,7 +1152,7 @@ class _ProfilePageState extends State<ProfilePage>
       children: [
         // Mobile stats ui
         Padding(
-          padding: EdgeInsets.symmetric(horizontal: 20.0),
+          padding: const EdgeInsets.symmetric(horizontal: 20.0),
           child: SectionHeader(title: context.l10n.stats, icon: IconlyLight.chart),
         ),
         const SizedBox(height: 8),

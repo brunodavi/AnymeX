@@ -1,6 +1,5 @@
 import 'package:anymex/l10n/l10n_extension.dart';
 import 'dart:async';
-import 'dart:io';
 import 'dart:ui';
 
 import 'package:anymex/controllers/service_handler/service_handler.dart';
@@ -10,11 +9,11 @@ import 'package:anymex/models/Media/media.dart';
 import 'package:anymex/screens/anime/details/widgets/media_stats_section.dart';
 import 'package:anymex/utils/theme_extensions.dart';
 import 'package:anymex/widgets/anime/media_header.dart';
+import 'package:anymex/widgets/anymex_widgets/anymex_dialog.dart';
 import 'package:anymex/widgets/anymex_widgets/anymex_image.dart';
 import 'package:anymex/widgets/anymex_widgets/anymex_section_builder.dart';
 import 'package:anymex/widgets/anymex_widgets/anymex_text.dart';
 import 'package:anymex/widgets/anymex_widgets/anymex_tile.dart';
-import 'package:anymex/widgets/anymex_widgets/anymex_titlebar.dart';
 import 'package:anymex/widgets/common/anymex_scaffold.dart';
 import 'package:anymex/widgets/common/baked_blur_image.dart';
 import 'package:anymex/widgets/non_widgets/snackbar.dart';
@@ -43,7 +42,7 @@ class _SettingsUiDetailsState extends State<SettingsUiDetails> {
   final appliedBackdropBrightness =
       UISettingsKeys.detailsBackdropBrightness.get<double>(1.0).obs;
 
-  bool _isTransitionReady = false;
+  bool _isTransitionReady = UISettingsKeys.immediateBlur.get<bool>(false);
   Timer? _blurDebounceTimer;
   Timer? _brightnessDebounceTimer;
 
@@ -51,9 +50,6 @@ class _SettingsUiDetailsState extends State<SettingsUiDetails> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (Platform.isWindows) {
-        AnymeXTitleBar.isTransparent.value = false;
-      }
       final route = ModalRoute.of(context);
       if (route != null && route.animation != null) {
         if (route.animation!.isCompleted) {
@@ -73,11 +69,6 @@ class _SettingsUiDetailsState extends State<SettingsUiDetails> {
 
   @override
   void dispose() {
-    if (Platform.isWindows && widget.media != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        AnymeXTitleBar.isTransparent.value = true;
-      });
-    }
     _blurDebounceTimer?.cancel();
     _brightnessDebounceTimer?.cancel();
     super.dispose();
@@ -86,7 +77,7 @@ class _SettingsUiDetailsState extends State<SettingsUiDetails> {
   static final Media _fallbackAttackOnTitan = Media(
     id: '16498',
     idMal: '16498',
-    title: 'Attack on Titan',
+    title: Get.context!.l10n.attackOnTitan,
     romajiTitle: 'Shingeki no Kyojin',
     englishTitle: 'Attack on Titan',
     nativeTitle: '進撃の巨人',
@@ -147,10 +138,10 @@ class _SettingsUiDetailsState extends State<SettingsUiDetails> {
                       value: settings.detailsBlurStyle,
                       options: const [0, 1],
                       optionLabelTransformer: (val) =>
-                          val == 1 ? 'Fluid Mesh' : 'Gaussian',
+                          val == 1 ? context.l10n.fluidMesh : context.l10n.blurStyleGaussian,
                       optionDescriptionTransformer: (val) => val == 1
-                          ? 'BitChord-style fluid ambient mesh with organic color blooming.'
-                          : 'Standard smooth frosted blur.',
+                          ? context.l10n.blurStyleFluidMeshDesc
+                          : context.l10n.blurStyleGaussianDesc,
                       onChanged: (val) {
                         settings.detailsBlurStyle = val;
                       },
@@ -164,16 +155,16 @@ class _SettingsUiDetailsState extends State<SettingsUiDetails> {
                       value: isMesh ? true : settings.useComputedBlur,
                       options: const [false, true],
                       optionLabelTransformer: (val) =>
-                          val ? 'Baked Blur' : 'Live Blur',
+                          val ? context.l10n.bakedBlur : context.l10n.liveBlur,
                       optionDescriptionTransformer: (val) {
                         if (isMesh) {
                           return val
-                              ? 'Fluid Mesh is computed off-thread for smooth performance.'
-                              : 'Live blur is unavailable for Fluid Mesh.';
+                              ? context.l10n.fluidMeshOffThreadDesc
+                              : context.l10n.liveBlurUnavailableFluidMesh;
                         }
                         return val
-                            ? 'Smooth off-thread Gaussian blur with zero stutter.'
-                            : 'Live real-time blur, but may lag on some phones.';
+                            ? context.l10n.gaussianOffThreadDesc
+                            : context.l10n.liveBlurLagDesc;
                       },
                       onChanged: (val) {
                         if (isMesh) {
@@ -196,21 +187,21 @@ class _SettingsUiDetailsState extends State<SettingsUiDetails> {
                       optionLabelTransformer: (val) {
                         switch (val) {
                           case 1:
-                            return 'Full Screen';
+                            return context.l10n.blurScopeFullScreen;
                           case 2:
-                            return 'Gradient';
+                            return context.l10n.blurScopeGradient;
                           default:
-                            return 'Header Only';
+                            return context.l10n.blurScopeHeaderOnly;
                         }
                       },
                       optionDescriptionTransformer: (val) {
                         switch (val) {
                           case 1:
-                            return 'Blurs the entire page background behind details.';
+                            return context.l10n.blurScopeFullScreenDesc;
                           case 2:
-                            return 'Blurs top banner and seamlessly dissolves into the artwork color below.';
+                            return context.l10n.blurScopeGradientDesc;
                           default:
-                            return 'Blurs only the top banner and fades smoothly into the page.';
+                            return context.l10n.blurScopeHeaderOnlyDesc;
                         }
                       },
                       onChanged: (val) {
@@ -224,10 +215,10 @@ class _SettingsUiDetailsState extends State<SettingsUiDetails> {
                       title: context.l10n.backdropSource,
                       value: settings.usePosterForBlur,
                       options: const [false, true],
-                      optionLabelTransformer: (val) => val ? 'Poster' : 'Cover',
+                      optionLabelTransformer: (val) => val ? context.l10n.backdropPoster : context.l10n.backdropCover,
                       optionDescriptionTransformer: (val) => val
-                          ? 'Uses the portrait poster cover for the blurred backdrop.'
-                          : 'Uses the landscape banner for a cinematic wide backdrop.',
+                          ? context.l10n.backdropPosterDesc
+                          : context.l10n.backdropCoverDesc,
                       onChanged: (val) {
                         settings.usePosterForBlur = val;
                       },
@@ -240,10 +231,10 @@ class _SettingsUiDetailsState extends State<SettingsUiDetails> {
                       value: settings.tintBlur,
                       options: const [false, true],
                       optionLabelTransformer: (val) =>
-                          val ? 'Tinted' : 'Natural',
+                          val ? context.l10n.blurTintTinted : context.l10n.natural,
                       optionDescriptionTransformer: (val) => val
-                          ? 'Blends your active theme accent color into the blur.'
-                          : 'Keeps the original, authentic colors of the artwork.',
+                          ? context.l10n.blurTintTintedDesc
+                          : context.l10n.blurTintNaturalDesc,
                       onChanged: (val) {
                         settings.tintBlur = val;
                       },
@@ -252,9 +243,9 @@ class _SettingsUiDetailsState extends State<SettingsUiDetails> {
                   Obx(
                     () => AnymeXTile.toggle(
                       icon: Icons.color_lens_outlined,
-                      title: 'Use Poster Color',
+                      title: context.l10n.usePosterColor,
                       subtitle:
-                          'Applies anime/manga poster color scheme on the details page',
+                          context.l10n.appliesAnimeMangaPosterColor,
                       value: settings.usePosterColor,
                       onChanged: (val) {
                         settings.usePosterColor = val;
@@ -264,14 +255,45 @@ class _SettingsUiDetailsState extends State<SettingsUiDetails> {
                   Obx(
                     () => AnymeXTile.toggle(
                       icon: Icons.brightness_2_outlined,
-                      title: 'OLED Mode',
+                      title: context.l10n.oledMode2,
                       subtitle:
-                          'Pure black background on details page without gradients',
+                          context.l10n.pureBlackBackgroundOnDetails,
                       value: settings.detailsOledMode,
                       onChanged: (val) {
                         settings.detailsOledMode = val;
                       },
                     ),
+                  ),
+                  Builder(
+                    builder: (context) {
+                      final enabledTabs = settings.enabledDetailsTabs;
+                      final currentDefault =
+                          enabledTabs.contains(settings.defaultDetailsTab)
+                              ? settings.defaultDetailsTab
+                              : enabledTabs.first;
+                      return AnymeXTile.pills<String>(
+                        icon: Icons.tab_rounded,
+                        title: context.l10n.defaultDetailsTab,
+                        value: currentDefault,
+                        options: enabledTabs,
+                        optionLabelTransformer: (id) =>
+                            _detailsTabLabel(context, id),
+                        onChanged: (val) {
+                          setState(() {
+                            settings.defaultDetailsTab = val;
+                          });
+                        },
+                      );
+                    },
+                  ),
+                  AnymeXTile(
+                    icon: Icons.reorder_rounded,
+                    title: context.l10n.customizeDetailsTabs,
+                    subtitle: context.l10n.reorderOrHideDetailsTabs,
+                    onTap: () async {
+                      await _showDetailsTabsDialog(context);
+                      if (mounted) setState(() {});
+                    },
                   ),
                 ],
               ),
@@ -284,11 +306,12 @@ class _SettingsUiDetailsState extends State<SettingsUiDetails> {
                       icon: Icons.blur_linear_rounded,
                       title: context.l10n.blurAmount,
                       subtitle: context.l10n.adjustFrostedBlurIntensity,
-                      value: blurAmount.value,
-                      min: 2.0,
+                      value: blurAmount.value.clamp(0.0, 50.0),
+                      min: 0.0,
                       max: 50.0,
-                      divisions: 48,
-                      valueTransformer: (val) => '${val.toInt()} px',
+                      divisions: 50,
+                      valueTransformer: (val) =>
+                          val <= 0 ? 'Off' : '${val.toInt()} px',
                       onChanged: (val) {
                         blurAmount.value = val;
                         _blurDebounceTimer?.cancel();
@@ -328,6 +351,128 @@ class _SettingsUiDetailsState extends State<SettingsUiDetails> {
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  String _detailsTabLabel(BuildContext context, String id) {
+    switch (id) {
+      case 'content':
+        return context.l10n.watchRead;
+      case 'comments':
+        return context.l10n.comments;
+      case 'overview':
+      default:
+        return context.l10n.overview;
+    }
+  }
+
+  IconData _detailsTabIcon(String id) {
+    switch (id) {
+      case 'content':
+        return Icons.play_circle_outline_rounded;
+      case 'comments':
+        return Icons.comment_outlined;
+      case 'overview':
+      default:
+        return Icons.info_outline_rounded;
+    }
+  }
+
+  Future<void> _showDetailsTabsDialog(BuildContext context) {
+    final items = List<CarouselItem>.from(settings.detailsTabsConfig);
+    final theme = Theme.of(context);
+    return showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) {
+          final enabledCount = items.where((e) => e.enabled).length;
+          return AnymeXDialog(
+            title: context.l10n.customizeDetailsTabs,
+            confirmText: context.l10n.save,
+            onConfirm: () {
+              settings.detailsTabsConfig = items;
+            },
+            contentWidget: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(context).height * 0.45,
+              ),
+              child: ReorderableListView.builder(
+                shrinkWrap: true,
+                buildDefaultDragHandles: false,
+                itemCount: items.length,
+                onReorder: (oldIndex, newIndex) {
+                  setDialogState(() {
+                    if (newIndex > oldIndex) newIndex -= 1;
+                    final moved = items.removeAt(oldIndex);
+                    items.insert(newIndex, moved);
+                  });
+                },
+                itemBuilder: (context, index) {
+                  final item = items[index];
+                  return Container(
+                    key: ValueKey(item.id),
+                    margin: const EdgeInsets.symmetric(vertical: 4),
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.surfaceContainerHigh
+                          .withValues(alpha: 0.5),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: ListTile(
+                      leading: ReorderableDragStartListener(
+                        index: index,
+                        child: Icon(
+                          Icons.drag_handle_rounded,
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                      title: Row(
+                        children: [
+                          Icon(
+                            _detailsTabIcon(item.id),
+                            size: 18,
+                            color: item.enabled
+                                ? theme.colorScheme.primary
+                                : theme.colorScheme.onSurfaceVariant,
+                          ),
+                          const SizedBox(width: 10),
+                          AnymeXText(
+                            _detailsTabLabel(dialogContext, item.id),
+                            variant: TextVariant.semiBold,
+                            color: item.enabled
+                                ? theme.colorScheme.onSurface
+                                : theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ],
+                      ),
+                      trailing: IconButton(
+                        icon: Icon(
+                          item.enabled
+                              ? Icons.visibility_rounded
+                              : Icons.visibility_off_rounded,
+                          size: 20,
+                        ),
+                        color: item.enabled
+                            ? theme.colorScheme.primary
+                            : theme.colorScheme.onSurfaceVariant,
+                        onPressed: () {
+                          if (item.enabled && enabledCount <= 1) {
+                            snackBar('At least one tab must remain visible');
+                            return;
+                          }
+                          setDialogState(() {
+                            items[index] =
+                                (id: item.id, enabled: !item.enabled);
+                          });
+                        },
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          );
+        },
       ),
     );
   }
@@ -424,59 +569,96 @@ class _SettingsUiDetailsState extends State<SettingsUiDetails> {
               height: height ?? double.infinity,
             );
           }
-          final blurWidget = isBaked
-              ? BakedBlurImage(
-                  url: blurUrl,
-                  fallback: blurFallback,
-                  saturation: 1.0,
-                  blurAmount: currentBlur,
-                  brightness: currentBrightness,
-                  color: blurColor,
-                  fit: BoxFit.cover,
-                  height: height,
-                  width: double.infinity,
-                  fadeBottom: fadeBottom,
-                  isMesh: isMesh,
-                )
-              : ColorFiltered(
-                  colorFilter: ColorFilter.matrix([
-                    currentBrightness,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    currentBrightness,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    currentBrightness,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    1,
-                    0,
-                  ]),
-                  child: ImageFiltered(
-                    imageFilter: ImageFilter.blur(
-                        sigmaX: currentBlur, sigmaY: currentBlur),
-                    child: AnymeXImage(
-                      imageUrl: blurUrl,
-                      errorImage: blurFallback,
-                      radius: 0,
-                      fit: BoxFit.cover,
-                      width: double.infinity,
-                      height: height ?? double.infinity,
-                      color: blurColor,
+          final Widget blurWidget;
+          if (currentBlur <= 0) {
+            blurWidget = ColorFiltered(
+              colorFilter: ColorFilter.matrix([
+                currentBrightness,
+                0,
+                0,
+                0,
+                0,
+                0,
+                currentBrightness,
+                0,
+                0,
+                0,
+                0,
+                0,
+                currentBrightness,
+                0,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+              ]),
+              child: AnymeXImage(
+                imageUrl: blurUrl,
+                errorImage: blurFallback,
+                radius: 0,
+                fit: BoxFit.cover,
+                width: double.infinity,
+                height: height ?? double.infinity,
+                color: blurColor,
+              ),
+            );
+          } else {
+            blurWidget = isBaked
+                ? BakedBlurImage(
+                    url: blurUrl,
+                    fallback: blurFallback,
+                    saturation: 1.0,
+                    blurAmount: currentBlur,
+                    brightness: currentBrightness,
+                    color: blurColor,
+                    fit: BoxFit.cover,
+                    height: height,
+                    width: double.infinity,
+                    fadeBottom: fadeBottom,
+                    isMesh: isMesh,
+                  )
+                : ColorFiltered(
+                    colorFilter: ColorFilter.matrix([
+                      currentBrightness,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      currentBrightness,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      currentBrightness,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      1,
+                      0,
+                    ]),
+                    child: ImageFiltered(
+                      imageFilter: ImageFilter.blur(
+                          sigmaX: currentBlur, sigmaY: currentBlur),
+                      child: AnymeXImage(
+                        imageUrl: blurUrl,
+                        errorImage: blurFallback,
+                        radius: 0,
+                        fit: BoxFit.cover,
+                        width: double.infinity,
+                        height: height ?? double.infinity,
+                        color: blurColor,
+                      ),
                     ),
-                  ),
-                );
+                  );
+          }
 
-          if (fadeBottom && !isBaked) {
+          if (fadeBottom && (!isBaked || currentBlur <= 0)) {
             return ShaderMask(
               shaderCallback: (bounds) {
                 return const LinearGradient(
@@ -550,7 +732,7 @@ class _SettingsUiDetailsState extends State<SettingsUiDetails> {
                                   const SizedBox(width: 8),
                                   Flexible(
                                     child: AnymeXText(
-                                      'ADD TO LIST',
+                                      context.l10n.addToList,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
@@ -594,7 +776,7 @@ class _SettingsUiDetailsState extends State<SettingsUiDetails> {
                                   const SizedBox(width: 8),
                                   Flexible(
                                     child: AnymeXText(
-                                      'CUSTOM LIST',
+                                      context.l10n.customList,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
@@ -630,8 +812,7 @@ class _SettingsUiDetailsState extends State<SettingsUiDetails> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const AnymeXText(
-                                'Synopsis',
+                              AnymeXText(context.l10n.detailsSynopsis,
                                 size: 15,
                                 variant: TextVariant.bold,
                                 isMarquee: true,

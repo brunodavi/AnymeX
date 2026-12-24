@@ -28,7 +28,7 @@ class StatisticsPage extends StatelessWidget {
             // Anime Library Section
             AnymeXText(
               context.l10n.animeLibrary,
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 8),
             StreamBuilder<List<OfflineMedia>>(
@@ -37,7 +37,7 @@ class StatisticsPage extends StatelessWidget {
                 final library = snapshot.data ?? [];
                 return _buildLibrarySection(
                   context,
-                  'Anime Count: ${library.length}',
+                  context.l10n.animeCountLabel(library.length),
                   library,
                 );
               },
@@ -47,7 +47,7 @@ class StatisticsPage extends StatelessWidget {
             // Manga Library Section
             AnymeXText(
               context.l10n.mangaLibrary,
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 8),
             StreamBuilder<List<OfflineMedia>>(
@@ -56,7 +56,7 @@ class StatisticsPage extends StatelessWidget {
                 final library = snapshot.data ?? [];
                 return _buildLibrarySection(
                   context,
-                  'Manga Count: ${library.length}',
+                  context.l10n.mangaCountLabel(library.length),
                   library,
                 );
               },
@@ -66,7 +66,7 @@ class StatisticsPage extends StatelessWidget {
             // Novel Library Section
             AnymeXText(
               context.l10n.novelLibrary,
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 8),
             StreamBuilder<List<OfflineMedia>>(
@@ -75,7 +75,7 @@ class StatisticsPage extends StatelessWidget {
                 final library = snapshot.data ?? [];
                 return _buildLibrarySection(
                   context,
-                  'Novel Count: ${library.length}',
+                  context.l10n.novelCountLabel(library.length),
                   library,
                 );
               },
@@ -85,14 +85,17 @@ class StatisticsPage extends StatelessWidget {
             // Anime Custom Lists Section
             AnymeXText(
               context.l10n.animeCustomLists,
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 8),
             StreamBuilder<List<CustomList>>(
               stream: controller.watchCustomLists(ItemType.anime),
               builder: (context, snapshot) {
                 final lists = snapshot.data
-                        ?.where((l) => l.mediaTypeIndex == ItemType.anime.index)
+                        ?.where((l) =>
+                            l.mediaTypeIndex == ItemType.anime.index &&
+                            !controller.isCustomListHidden(
+                                l.listName, l.mediaTypeIndex))
                         .toList() ??
                     [];
                 return _buildCustomListsSection(context, lists, controller);
@@ -103,14 +106,17 @@ class StatisticsPage extends StatelessWidget {
             // Manga Custom Lists Section
             AnymeXText(
               context.l10n.mangaCustomLists,
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 8),
             StreamBuilder<List<CustomList>>(
               stream: controller.watchCustomLists(ItemType.manga),
               builder: (context, snapshot) {
                 final lists = snapshot.data
-                        ?.where((l) => l.mediaTypeIndex == ItemType.manga.index)
+                        ?.where((l) =>
+                            l.mediaTypeIndex == ItemType.manga.index &&
+                            !controller.isCustomListHidden(
+                                l.listName, l.mediaTypeIndex))
                         .toList() ??
                     [];
                 return _buildCustomListsSection(context, lists, controller);
@@ -121,14 +127,17 @@ class StatisticsPage extends StatelessWidget {
             // Novel Custom Lists Section
             AnymeXText(
               context.l10n.novelCustomLists,
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 8),
             StreamBuilder<List<CustomList>>(
               stream: controller.watchCustomLists(ItemType.novel),
               builder: (context, snapshot) {
                 final lists = snapshot.data
-                        ?.where((l) => l.mediaTypeIndex == ItemType.novel.index)
+                        ?.where((l) =>
+                            l.mediaTypeIndex == ItemType.novel.index &&
+                            !controller.isCustomListHidden(
+                                l.listName, l.mediaTypeIndex))
                         .toList() ??
                     [];
                 return _buildCustomListsSection(context, lists, controller);
@@ -153,7 +162,7 @@ class StatisticsPage extends StatelessWidget {
         library.isEmpty
             ? AnymeXText(
                 context.l10n.noItemsInThisLibrary,
-                style: TextStyle(fontSize: 14, color: Colors.grey),
+                style: const TextStyle(fontSize: 14, color: Colors.grey),
               )
             : ListView.builder(
                 shrinkWrap: true,
@@ -164,12 +173,12 @@ class StatisticsPage extends StatelessWidget {
                   return Card(
                     margin: const EdgeInsets.symmetric(vertical: 4),
                     child: ListTile(
-                      title: AnymeXText(media.name ?? 'Unnamed Media'),
+                      title: AnymeXText(media.name ?? context.l10n.unnamedMedia),
                       subtitle: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          AnymeXText('ID: ${media.mediaId}'),
-                          if (media.type != null) AnymeXText('Type: ${media.type}'),
+                          AnymeXText(context.l10n.id(media.mediaId.toString())),
+                          if (media.type != null) AnymeXText(context.l10n.type(media.type.toString())),
                           if (media.genres != null && media.genres!.isNotEmpty)
                             AnymeXText('Genres: ${media.genres!.join(', ')}'),
                           AnymeXText(
@@ -193,14 +202,14 @@ class StatisticsPage extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         AnymeXText(
-          'Total Lists: ${customLists.length}',
+          context.l10n.totalLists((customLists.length).toString()),
           style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
         ),
         const SizedBox(height: 8),
         customLists.isEmpty
             ? AnymeXText(
                 context.l10n.noCustomListsAvailable,
-                style: TextStyle(fontSize: 14, color: Colors.grey),
+                style: const TextStyle(fontSize: 14, color: Colors.grey),
               )
             : ListView.builder(
                 shrinkWrap: true,
@@ -220,18 +229,18 @@ class StatisticsPage extends StatelessWidget {
                         margin: const EdgeInsets.symmetric(vertical: 4),
                         child: ExpansionTile(
                           title: AnymeXText(listName),
-                          subtitle: AnymeXText('Items: ${listData.length}'),
+                          subtitle: AnymeXText(context.l10n.items(listData.length.toString())),
                           children: listData.isEmpty
                               ? [
                                   Padding(
-                                    padding: EdgeInsets.all(16.0),
+                                    padding: const EdgeInsets.all(16.0),
                                     child: AnymeXText(context.l10n.noMediaInThisList),
                                   )
                                 ]
                               : listData.map((media) {
                                   return ListTile(
-                                    title: AnymeXText(media.name ?? 'Unnamed Media'),
-                                    subtitle: AnymeXText('ID: ${media.mediaId}'),
+                                    title: AnymeXText(media.name ?? context.l10n.unnamedMedia),
+                                    subtitle: AnymeXText(context.l10n.id(media.mediaId.toString())),
                                   );
                                 }).toList(),
                         ),

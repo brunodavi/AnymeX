@@ -72,7 +72,7 @@ class _UserProfileAppBarState extends State<UserProfileAppBar> {
     final badgeText =
         (donatorTier > 0 && donatorBadge != null && donatorBadge.isNotEmpty)
             ? donatorBadge
-            : 'AniList Member';
+            : context.l10n.aniListMember;
 
     final double desktopTopPad = Platform.isWindows ? 40.0 : 0.0;
     final screenHeight = MediaQuery.sizeOf(context).height;
@@ -514,7 +514,7 @@ class _UserProfileAppBarState extends State<UserProfileAppBar> {
                                         ),
                                         const SizedBox(width: 4),
                                         AnymeXText(
-                                          '${widget.userPoints!.tier.toUpperCase()} • ${widget.userPoints!.displayPoints} pts',
+                                          context.l10n.pts4(widget.userPoints!.tier.toUpperCase(), widget.userPoints!.displayPoints),
                                           style: const TextStyle(
                                             fontSize: 10,
                                             fontWeight: FontWeight.w600,
@@ -551,7 +551,7 @@ class _UserProfileAppBarState extends State<UserProfileAppBar> {
                                       ),
                                       const SizedBox(width: 4),
                                       AnymeXText(
-                                        'Joined ${DateTime.fromMillisecondsSinceEpoch(user.createdAt! * 1000).year}',
+                                        context.l10n.joined(DateTime.fromMillisecondsSinceEpoch(user.createdAt! * 1000).year),
                                         style: const TextStyle(
                                           fontSize: 10,
                                           fontWeight: FontWeight.w600,

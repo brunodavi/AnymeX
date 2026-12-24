@@ -1,6 +1,9 @@
+import 'package:anymex/controllers/local_library/local_library_controller.dart';
 import 'package:anymex/l10n/l10n_extension.dart';
+import 'package:anymex/services/local_library/local_library_paths.dart';
 import 'package:anymex/controllers/source/source_controller.dart';
 import 'package:anymex/controllers/service_handler/service_handler.dart';
+import 'package:anymex/database/data_keys/keys.dart';
 import 'package:anymex/database/isar_models/episode.dart';
 import 'package:anymex/models/Media/media.dart';
 import 'package:anymex/models/Episode/episode_source_context.dart';
@@ -9,18 +12,25 @@ import 'package:anymex/screens/anime/widgets/episode_list_builder.dart';
 import 'package:anymex/screens/extensions/ExtensionSettings/ExtensionSettings.dart';
 import 'package:anymex/utils/function.dart';
 import 'package:anymex/utils/theme_extensions.dart';
+import 'package:anymex/widgets/anymex_widgets/anymex_button.dart';
 import 'package:anymex/widgets/anymex_widgets/anymex_dialog.dart';
 import 'package:anymex/widgets/anymex_widgets/anymex_progress.dart';
 import 'package:anymex/widgets/anymex_widgets/anymex_text.dart';
+import 'package:anymex/widgets/anymex_widgets/anymex_tile.dart';
 import 'package:anymex/widgets/common/no_source.dart';
+import 'package:anymex/widgets/common/source_selector.dart';
+import 'package:anymex_extension_runtime_bridge/Services/Aniyomi/Models/Source.dart';
 import 'package:anymex_extension_runtime_bridge/Services/CloudStream/CloudStreamSourceMethods.dart';
 import 'package:anymex_extension_runtime_bridge/anymex_extension_runtime_bridge.dart';
+import 'package:anymex/widgets/non_widgets/snackbar.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
 import 'package:anymex/screens/anime/details/controller/media_details_controller.dart';
 import 'package:anymex/screens/settings/sub_settings/settings_episode_metadata.dart';
 import 'package:anymex/core/metadata/episode_metadata_service.dart';
+import 'package:anymex/core/metadata/models/episode_metadata.dart';
 import 'package:anymex/screens/anime/widgets/wrongtitle_modal.dart';
 import 'package:anymex/widgets/common/content_error_widget.dart';
 import 'package:anymex/widgets/common/unified_source_section.dart';
@@ -72,6 +82,16 @@ class EpisodeSection extends StatelessWidget {
 
   void _showEpisodeSettingsDialog(BuildContext context) {
     final metaService = EpisodeMetadataService.instance;
+    final activeSource = Get.find<SourceController>().activeSource.value;
+    final isAniyomiSource = activeSource != null &&
+        (activeSource is ASource ||
+            activeSource.extensionType.toLowerCase().contains('aniyomi') ||
+            sourceTypeName(activeSource).toLowerCase().contains('aniyomi'));
+    final activeSourceKey =
+        activeSource?.id?.toString() ?? activeSource?.name ?? 'default';
+    final useLegacyFetcher =
+        DynamicKeys.legacyVideoFetcher.get<bool>(activeSourceKey, false).obs;
+
     showDialog(
       context: context,
       builder: (dialogContext) {
@@ -113,74 +133,161 @@ class EpisodeSection extends StatelessWidget {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const AnymeXText(
-                          'Episode Metadata',
+                        AnymeXText(context.l10n.episodeMetadata,
                           variant: TextVariant.bold,
                           size: 14,
                         ),
-                        IconButton(
-                          visualDensity: VisualDensity.compact,
-                          icon: const Icon(Icons.tune_rounded, size: 20),
-                          tooltip: 'Configure Providers & Order',
-                          onPressed: () {
-                            Navigator.pop(dialogContext);
-                            navigate(() => const SettingsEpisodeMetadata());
-                          },
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (kDebugMode)
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                icon:
+                                    const Icon(Icons.science_rounded, size: 20),
+                                tooltip: 'Test All Metadata APIs',
+                                onPressed: () async {
+                                  final media = anilistData is Media
+                                      ? anilistData as Media
+                                      : (Get.isRegistered<
+                                              MediaDetailsController>(tag: tag)
+                                          ? Get.find<MediaDetailsController>(
+                                                  tag: tag)
+                                              .media
+                                              .value
+                                          : Media(
+                                              serviceType:
+                                                  ServicesType.anilist));
+                                  snackBar('Testing all metadata APIs...',
+                                      duration: 1500);
+                                  await metaService.testAllProvidersRaw(
+                                    MetadataTargetIds.fromMedia(media),
+                                  );
+                                  snackBar('Metadata API responses logged',
+                                      duration: 1500);
+                                },
+                              ),
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              icon: const Icon(Icons.tune_rounded, size: 20),
+                              tooltip: context.l10n.configureProvidersAndOrder,
+                              onPressed: () {
+                                Navigator.pop(dialogContext);
+                                navigate(() => const SettingsEpisodeMetadata());
+                              },
+                            ),
+                          ],
                         ),
                       ],
                     ),
                     const SizedBox(height: 8),
-                    _ProviderOptionTile(
-                      title: 'Configure Providers & Order',
-                      subtitle: 'Reorder sources, toggle individual providers',
-                      isSelected: false,
-                      trailing: const Icon(Icons.tune_rounded, size: 18),
-                      onTap: () {
-                        Navigator.pop(dialogContext);
-                        navigate(() => const SettingsEpisodeMetadata());
-                      },
-                    ),
-                    const SizedBox(height: 6),
-                    _ProviderOptionTile(
-                      title: 'Auto (Merged Priority)',
-                      subtitle: 'Merges highest-priority available data',
-                      isSelected: isAnify.value &&
-                          metaService.selectedSource.value == 'auto',
-                      onTap: () {
-                        isAnify.value = true;
-                        metaService.setSelectedSource('auto');
-                      },
-                    ),
-                    const SizedBox(height: 6),
-                    ...metaService.registeredProviders.map((provider) {
-                      final isSelected = isAnify.value &&
-                          metaService.selectedSource.value == provider.id;
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 6),
-                        child: _ProviderOptionTile(
-                          title: provider.name,
-                          subtitle: provider.description,
-                          isSelected: isSelected,
-                          onTap: () {
-                            isAnify.value = true;
-                            metaService.setSelectedSource(provider.id);
-                          },
-                        ),
+                    () {
+                      final isOnlineSelected = isAnify.value &&
+                          metaService.selectedSource.value != 'none';
+                      final controller =
+                          Get.isRegistered<MediaDetailsController>(tag: tag)
+                              ? Get.find<MediaDetailsController>(tag: tag)
+                              : null;
+                      final isRefreshing =
+                          controller?.isRefreshingMetadata.value ?? false;
+
+                      return Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _ProviderOptionTile(
+                            title: 'Online Metadata',
+                            subtitle:
+                                'As per the episode metadata priority list and settings',
+                            isSelected: isOnlineSelected,
+                            onTap: () {
+                              final wasAuto = isAnify.value &&
+                                  metaService.selectedSource.value == 'auto';
+                              metaService.setSelectedSource('auto');
+                              isAnify.value = true;
+                              if (!wasAuto) {
+                                controller?.refreshEpisodeMetadata();
+                              }
+                            },
+                            footer: isOnlineSelected
+                                ? AnymeXButton(
+                                    width: double.infinity,
+                                    height: 40,
+                                    borderRadius: BorderRadius.circular(12),
+                                    onTap: () {
+                                      if (!isRefreshing) {
+                                        controller?.refreshEpisodeMetadata();
+                                      }
+                                    },
+                                    child: Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        if (isRefreshing)
+                                          SizedBox(
+                                            width: 16,
+                                            height: 16,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                              color: context.colors.onPrimary,
+                                            ),
+                                          )
+                                        else
+                                          Icon(
+                                            Icons.refresh_rounded,
+                                            size: 18,
+                                            color: context.colors.onPrimary,
+                                          ),
+                                        const SizedBox(width: 8),
+                                        AnymeXText(
+                                          isRefreshing
+                                              ? 'Refreshing...'
+                                              : 'Refresh',
+                                          variant: TextVariant.bold,
+                                          size: 13,
+                                          color: context.colors.onPrimary,
+                                        ),
+                                      ],
+                                    ),
+                                  )
+                                : null,
+                          ),
+                          const SizedBox(height: 8),
+                          _ProviderOptionTile(
+                            title: context.l10n.labelOff,
+                            subtitle:
+                                'Pull raw data from source (might not contain thumbnail or extra info)',
+                            isSelected: !isOnlineSelected,
+                            onTap: () {
+                              isAnify.value = false;
+                              metaService.setSelectedSource('none');
+                            },
+                          ),
+                        ],
                       );
-                    }),
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 6),
-                      child: _ProviderOptionTile(
-                        title: 'Off',
-                        subtitle: 'Use raw provider episode titles only',
-                        isSelected: !isAnify.value ||
-                            metaService.selectedSource.value == 'none',
-                        onTap: () {
-                          isAnify.value = false;
-                          metaService.setSelectedSource('none');
+                    }(),
+                    if (isAniyomiSource) ...[
+                      const SizedBox(height: 16),
+                      const AnymeXText(
+                        'Stream Fetching',
+                        variant: TextVariant.bold,
+                        size: 14,
+                      ),
+                      const SizedBox(height: 8),
+                      AnymeXTile.toggle(
+                        style: TileStyle.modern,
+                        icon: Icons.history_rounded,
+                        title: 'Legacy Stream Fetcher',
+                        subtitle:
+                            'Use getVideoList if streaming fails or throws an error',
+                        value: useLegacyFetcher.value,
+                        onChanged: (val) {
+                          useLegacyFetcher.value = val;
+                          DynamicKeys.legacyVideoFetcher
+                              .set(activeSourceKey, val);
                         },
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ),
@@ -191,7 +298,52 @@ class EpisodeSection extends StatelessWidget {
     );
   }
 
+  bool get _isLocalMedia =>
+      anilistData is Media &&
+      LocalLibraryPaths.isLocalMediaId((anilistData as Media).id);
+
   Widget _buildHeader(BuildContext context) {
+    if (_isLocalMedia) {
+      final controller = Get.find<MediaDetailsController>(tag: tag);
+      final colors = context.colors;
+      return Container(
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(
+          color: colors.surfaceContainer.opaque(0.55, iReallyMeanIt: true),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: colors.outlineVariant.opaque(0.2, iReallyMeanIt: true),
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(Icons.folder_rounded, size: 20, color: colors.primary),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Obx(() => AnymeXText(
+                    controller.searchedTitle.value.isNotEmpty
+                        ? controller.searchedTitle.value
+                        : 'Local Source',
+                    size: 13,
+                    variant: TextVariant.semiBold,
+                    color: colors.onSurface,
+                  )),
+            ),
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              tooltip: 'Rescan Local Folder',
+              icon: Icon(Icons.refresh_rounded, size: 20, color: colors.primary),
+              onPressed: () async {
+                await LocalLibraryController.to.scanType(ItemType.anime);
+                controller.retryFetch();
+              },
+            ),
+          ],
+        ),
+      );
+    }
+
     final sourceController = Get.find<SourceController>();
     return Obx(() {
       final installed = sourceController.installedExtensions;
@@ -282,7 +434,7 @@ class EpisodeSection extends StatelessWidget {
       }
 
       return EpisodeListBuilder(
-        episodeList: episodes,
+        episodeList: episodes.toList(),
         anilistData: anilistData is Media ? anilistData : null,
         isSliverMode: true,
         onSettingsTap: () => _showEpisodeSettingsDialog(context),
@@ -293,7 +445,8 @@ class EpisodeSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final installed = sourceController.installedExtensions.isNotEmpty;
+    final installed =
+        sourceController.installedExtensions.isNotEmpty || _isLocalMedia;
 
     if (isSliverMode) {
       return SliverMainAxisGroup(
@@ -336,72 +489,85 @@ class _ProviderOptionTile extends StatelessWidget {
     required this.subtitle,
     required this.isSelected,
     required this.onTap,
-    this.trailing,
+    this.footer,
   });
 
   final String title;
   final String subtitle;
   final bool isSelected;
   final VoidCallback onTap;
-  final Widget? trailing;
+  final Widget? footer;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: isSelected
+            ? colors.primaryContainer.opaque(0.35, iReallyMeanIt: true)
+            : colors.surfaceContainerHighest.opaque(0.3, iReallyMeanIt: true),
         borderRadius: BorderRadius.circular(14),
-        child: Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: isSelected
-                ? colors.primaryContainer.opaque(0.35, iReallyMeanIt: true)
-                : colors.surfaceContainerHighest
-                    .opaque(0.3, iReallyMeanIt: true),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: isSelected
-                  ? colors.primary.opaque(0.4, iReallyMeanIt: true)
-                  : colors.onSurface.opaque(0.1, iReallyMeanIt: true),
-            ),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+        border: Border.all(
+          color: isSelected
+              ? colors.primary.opaque(0.4, iReallyMeanIt: true)
+              : colors.onSurface.opaque(0.1, iReallyMeanIt: true),
+        ),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: onTap,
+              borderRadius: footer != null
+                  ? const BorderRadius.vertical(top: Radius.circular(14))
+                  : BorderRadius.circular(14),
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Row(
                   children: [
-                    AnymeXText(
-                      title,
-                      variant: TextVariant.semiBold,
-                      size: 13,
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          AnymeXText(
+                            title,
+                            variant: TextVariant.semiBold,
+                            size: 13,
+                          ),
+                          const SizedBox(height: 2),
+                          AnymeXText(
+                            subtitle,
+                            size: 11,
+                            color: colors.onSurface
+                                .opaque(0.6, iReallyMeanIt: true),
+                          ),
+                        ],
+                      ),
                     ),
-                    const SizedBox(height: 2),
-                    AnymeXText(
-                      subtitle,
-                      size: 11,
-                      color: colors.onSurface.opaque(0.6, iReallyMeanIt: true),
+                    const SizedBox(width: 8),
+                    Icon(
+                      isSelected
+                          ? Icons.check_circle_rounded
+                          : Icons.radio_button_unchecked_rounded,
+                      color: isSelected
+                          ? colors.primary
+                          : colors.onSurface.opaque(0.4, iReallyMeanIt: true),
+                      size: 20,
                     ),
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
-              trailing ??
-                  Icon(
-                    isSelected
-                        ? Icons.check_circle_rounded
-                        : Icons.radio_button_unchecked_rounded,
-                    color: isSelected
-                        ? colors.primary
-                        : colors.onSurface.opaque(0.4, iReallyMeanIt: true),
-                    size: 20,
-                  ),
-            ],
+            ),
           ),
-        ),
+          if (footer != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+              child: footer!,
+            ),
+        ],
       ),
     );
   }

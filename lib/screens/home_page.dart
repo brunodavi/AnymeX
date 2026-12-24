@@ -2,6 +2,8 @@ import 'package:anymex/l10n/l10n_extension.dart';
 import 'dart:math' as math;
 
 import 'package:anymex/controllers/offline/offline_storage_controller.dart';
+import 'package:anymex/database/isar_models/custom_list.dart';
+import 'package:anymex/utils/function.dart';
 import 'package:anymex/controllers/service_handler/service_handler.dart';
 import 'package:anymex/controllers/settings/settings.dart';
 import 'package:anymex/controllers/source/source_controller.dart';
@@ -11,7 +13,9 @@ import 'package:anymex/widgets/common/reusable_carousel.dart';
 import 'package:anymex/widgets/common/scroll_aware_app_bar.dart';
 import 'package:anymex/widgets/dialogs/donation_dialog.dart';
 import 'package:anymex/widgets/anymex_widgets/anymex_text.dart';
+import 'package:anymex/widgets/anymex_widgets/anymex_textspan.dart';
 import 'package:anymex/widgets/header/header.dart';
+import 'package:anymex/widgets/helper/platform_builder.dart';
 import 'package:anymex/widgets/history/tap_history_cards.dart';
 import 'package:anymex/widgets/non_widgets/snackbar.dart';
 import 'package:anymex/models/Media/media.dart';
@@ -111,28 +115,6 @@ class _HomePageState extends State<HomePage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Padding(
-              padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  AnymeXText(
-                    context.l10n.newEpisodes,
-                    variant: TextVariant.bold,
-                    size: 18,
-                    color: context.colors.primary,
-                  ),
-                  const SizedBox(height: 2),
-                  AnymeXText(
-                    context.l10n.outNowFromShowsYouAreWatching,
-                    size: 12,
-                    variant: TextVariant.semiBold,
-                    color: context.colors.onSurfaceVariant,
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
             SizedBox(
               height: 110,
               child: RepaintBoundary(
@@ -155,6 +137,78 @@ class _HomePageState extends State<HomePage> {
     });
   }
 
+  Widget _buildCustomListsSection(
+    BuildContext context,
+    Settings settings,
+    OfflineStorageController offlineStorageController,
+  ) {
+    return Obx(() {
+      offlineStorageController.customListsRevision.value;
+      offlineStorageController.hiddenCustomListKeys.length;
+      final resolvedMap = settings
+          .resolveHomeCustomListsMap(offlineStorageController.allCustomLists);
+      final enabledKeys = resolvedMap.entries
+          .where((e) => e.value)
+          .map((e) => e.key)
+          .toList();
+      if (enabledKeys.isEmpty) {
+        return const SizedBox.shrink();
+      }
+
+      final byKey = <String, CustomList>{};
+      for (final list in offlineStorageController.allCustomLists) {
+        final name = list.listName?.trim() ?? '';
+        if (name.isEmpty) continue;
+        if (offlineStorageController.isCustomListHidden(
+            list.listName, list.mediaTypeIndex)) {
+          continue;
+        }
+        byKey[Settings.homeCustomListKey(list.mediaTypeIndex, name)] = list;
+      }
+
+      final activeEntries = <({CustomList list, List<dynamic> items})>[];
+      final nameCounts = <String, int>{};
+      for (final key in enabledKeys) {
+        final list = byKey[key];
+        if (list == null) continue;
+        final items = offlineStorageController.getCachedCustomListMedia(list);
+        if (items.isEmpty) continue;
+        final lowerName = (list.listName ?? '').trim().toLowerCase();
+        nameCounts[lowerName] = (nameCounts[lowerName] ?? 0) + 1;
+        activeEntries.add((list: list, items: items));
+      }
+
+      if (activeEntries.isEmpty) {
+        return const SizedBox.shrink();
+      }
+
+      return Column(
+        children: activeEntries.map((entry) {
+          final list = entry.list;
+          final rawName = (list.listName ?? '').trim();
+          final type = ItemType.values[
+              list.mediaTypeIndex.clamp(0, ItemType.values.length - 1)];
+          final duplicateName =
+              (nameCounts[rawName.toLowerCase()] ?? 0) > 1;
+          final typeLabel = switch (type) {
+            ItemType.anime => context.l10n.anime,
+            ItemType.novel => context.l10n.novel,
+            ItemType.manga => context.l10n.manga,
+          };
+          final title =
+              duplicateName ? '$rawName ($typeLabel)' : rawName;
+
+          return ReusableCarousel(
+            data: entry.items,
+            title: title,
+            type: type,
+            variant: DataVariant.offline,
+          );
+        }).toList(),
+      );
+    });
+  }
+
   List<Widget> _buildHomeWidgets({
     required BuildContext context,
     required ServiceHandler serviceHandler,
@@ -162,12 +216,16 @@ class _HomePageState extends State<HomePage> {
     required Settings settings,
   }) {
     final baseWidgets = serviceHandler.homeWidgets(context);
+    final isOffline = serviceHandler.serviceType.value == ServicesType.offline;
     final localSections = <Widget>[
-      _buildNewEpisodesSection(),
+      if (!isOffline) _buildNewEpisodesSection(),
+      _buildCustomListsSection(context, settings, offlineStorageController),
     ];
 
     int insertionIndex;
-    if (serviceHandler.serviceType.value == ServicesType.simkl) {
+    if (isOffline) {
+      insertionIndex = baseWidgets.length;
+    } else if (serviceHandler.serviceType.value == ServicesType.simkl) {
       insertionIndex = serviceHandler.isLoggedIn.value ? 3 : 2;
     } else if (!serviceHandler.isLoggedIn.value ||
         serviceHandler.serviceType.value == ServicesType.extensions) {
@@ -244,12 +302,21 @@ class _HomePageState extends State<HomePage> {
     const appBarHeight = kToolbarHeight + 20;
     final double bottomNavBarHeight =
         isDesktop ? 20.0 : (MediaQuery.paddingOf(context).bottom + 65.0);
+    final bool isMobile =
+        getResponsiveValue(context, desktopValue: false, mobileValue: true);
+    final TextAlign textAlignment =
+        isMobile ? TextAlign.center : TextAlign.left;
+    final bool showLegacyHero =
+        serviceHandler.serviceType.value != ServicesType.offline &&
+            (serviceHandler.serviceType.value != ServicesType.anilist ||
+                !serviceHandler.isLoggedIn.value);
 
     final List<dynamic> novelData = [];
 
     return RefreshIndicator(
       onRefresh: () {
-        if (!serviceHandler.isLoggedIn.value) {
+        if (serviceHandler.serviceType.value != ServicesType.offline &&
+            !serviceHandler.isLoggedIn.value) {
           snackBar(context.l10n.wWhatAreYouDoingStep, duration: 1200);
         }
         return serviceHandler.refresh();
@@ -269,6 +336,67 @@ class _HomePageState extends State<HomePage> {
                       height: statusBarHeight + appBarHeight + 10,
                     ),
                   ),
+                  if (showLegacyHero) ...[
+                    SliverToBoxAdapter(
+                      child: Obx(
+                        () => Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: isDesktop ? 24.0 : 20.0,
+                          ),
+                          child: AnymeXTextSpans(
+                            fontSize: 27,
+                            spans: [
+                              AnymeXTextSpan(
+                                  text: context.l10n.hey,
+                                  size: 30,
+                                  variant: TextVariant.bold),
+                              AnymeXTextSpan(
+                                  text: (serviceHandler.isLoggedIn.value &&
+                                          (serviceHandler
+                                                  .profileData.value.name?.isNotEmpty ??
+                                              false))
+                                      ? serviceHandler.profileData.value.name!
+                                      : context.l10n.guest,
+                                  size: 30,
+                                  color: context.colors.primary,
+                                  variant: TextVariant.bold),
+                              AnymeXTextSpan(
+                                  text: context.l10n.whatAreWeDoingToday,
+                                  size: 30,
+                                  variant: TextVariant.bold),
+                            ],
+                            textAlign: textAlignment,
+                          ),
+                        ),
+                      ),
+                    ),
+                    SliverToBoxAdapter(
+                      child: Column(
+                        crossAxisAlignment: isMobile
+                            ? CrossAxisAlignment.center
+                            : CrossAxisAlignment.start,
+                        children: [
+                          const SizedBox(height: 10),
+                          Padding(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: isDesktop ? 24.0 : 20.0,
+                            ),
+                            child: AnymeXText(
+                              context.l10n.findYourFavouriteAnimeOrManga,
+                              style: TextStyle(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .inverseSurface
+                                    .withOpacity(0.8),
+                              ),
+                              textAlign: textAlignment,
+                            ),
+                          ),
+                          const SizedBox(height: 30),
+                        ],
+                      ),
+                    ),
+                  ],
                   () {
                     final homeWidgets = _buildHomeWidgets(
                       context: context,

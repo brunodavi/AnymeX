@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import '../cast_service.dart';
 import '../local_dlna_server.dart';
+import 'package:anymex/l10n/l10n_extension.dart';
 
 class CastDeviceDialog {
   static void show(BuildContext context, PlayerController controller) {
@@ -104,7 +105,7 @@ class _CastDevicePaneState extends State<CastDevicePane> {
                         size: 14,
                       ),
                       AnymeXText(
-                        'Casting via ${_getProtocolLabel(active.protocol)} (${active.host})',
+                        Get.context!.l10n.castingVia(_getProtocolLabel(active.protocol), active.host),
                         size: 11,
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
@@ -115,7 +116,7 @@ class _CastDevicePaneState extends State<CastDevicePane> {
                   onPressed: () async {
                     await castService.stopCasting();
                   },
-                  child: const AnymeXText('Disconnect'),
+                  child: AnymeXText(Get.context!.l10n.disconnect),
                 ),
               ],
             ),
@@ -530,7 +531,7 @@ class _CastDevicePaneState extends State<CastDevicePane> {
       case CastProtocol.roku:
         return 'ROKU';
       case CastProtocol.dlna:
-        return 'DLNA / SMART TV';
+        return Get.context!.l10n.dlnaSmartTv;
     }
   }
 
@@ -550,7 +551,7 @@ class _CastDevicePaneState extends State<CastDevicePane> {
           isVisible: widget.controller.isCastPaneOpened.value,
           onOverlayTap: _closePane,
           child: WatchSettingsPane(
-            title: 'Cast to Device',
+            title: Get.context!.l10n.castToDevice,
             onClose: _closePane,
             actions: [
               Obx(() => castService.isSearching.value
@@ -560,7 +561,7 @@ class _CastDevicePaneState extends State<CastDevicePane> {
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
                   : IconButton(
-                      tooltip: 'Refresh devices',
+                      tooltip: Get.context!.l10n.refreshDevices,
                       onPressed: () => castService.startDiscovery(),
                       icon: const Icon(Icons.refresh_rounded),
                     )),

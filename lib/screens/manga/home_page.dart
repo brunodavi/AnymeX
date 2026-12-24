@@ -92,9 +92,10 @@ class _MangaHomePageState extends State<MangaHomePage> {
                   : 'Manga',
               subtitleWidget: const HeaderGreetingSubtitle(),
               actions: [
-                HeaderActionButton(
-                  icon: IconlyLight.search,
-                  onTap: () {
+                if (serviceHandler.serviceType.value != ServicesType.offline)
+                  HeaderActionButton(
+                    icon: IconlyLight.search,
+                    onTap: () {
                     if (serviceHandler.serviceType.value ==
                         ServicesType.extensions) {
                       navigateWithAnimation(() => const SourceSearchPage(
@@ -109,15 +110,8 @@ class _MangaHomePageState extends State<MangaHomePage> {
                             type: ItemType.anime,
                           ));
                     } else {
-                      final hasNovelExts = Get.find<SourceController>()
-                          .installedNovelExtensions
-                          .isNotEmpty;
-                      if (hasNovelExts) {
-                        searchTypeSheet(context);
-                      } else {
-                        navigate(() =>
-                            const SearchPage(searchTerm: '', isManga: true));
-                      }
+                      navigate(() =>
+                          const SearchPage(searchTerm: '', isManga: true));
                     }
                   },
                 ),

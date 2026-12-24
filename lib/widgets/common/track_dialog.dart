@@ -1,5 +1,4 @@
 import 'package:anymex/l10n/l10n_extension.dart';
-import 'package:get/get.dart';
 import 'package:anymex/database/data_keys/keys.dart';
 import 'package:anymex/widgets/anymex_widgets/anymex_dialog.dart';
 import 'package:anymex/widgets/anymex_widgets/anymex_tile.dart';
@@ -69,8 +68,8 @@ class _TrackingDialogState extends State<TrackingDialog> {
           ),
           const SizedBox(height: 8),
           AnymeXText(widget.isManga
-                ? 'Sync your reading progress with AniList and MyAnimeList'
-                : 'Sync your watch progress with AniList and MyAnimeList',
+                ? context.l10n.syncReadingProgressTrackers
+                : context.l10n.syncWatchProgressTrackers,
             size: 13,
             color: colors.onSurface.opaque(0.6, iReallyMeanIt: true),
             textAlign: TextAlign.center,

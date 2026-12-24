@@ -1,7 +1,6 @@
 library;
 
 import 'package:anymex/l10n/l10n_extension.dart';
-import 'package:get/get.dart';
 
 import 'dart:io';
 
@@ -19,6 +18,7 @@ import 'package:anymex/widgets/anymex_widgets/anymex_tile_builder.dart';
 import 'package:anymex/widgets/common/anymex_slider_m3.dart';
 import 'package:anymex/widgets/non_widgets/snackbar.dart';
 import 'package:flutter/material.dart';
+import 'package:anymex/l10n/ui_labels.dart';
 
 class LogoAnimationPreviewDialog extends StatefulWidget {
   final LogoAnimationType initialAnimation;
@@ -115,8 +115,8 @@ class _LogoAnimationPreviewDialogState
               (l) => l.name.trim().toLowerCase() == trimmedName.toLowerCase(),
             );
             final String? errorText = isDuplicate
-                ? 'A logo with this name already exists'
-                : (isEmpty ? 'Name cannot be empty' : null);
+                ? context.l10n.logoNameExists
+                : (isEmpty ? context.l10n.nameCannotBeEmpty : null);
 
             return AnymeXDialog(
               title: context.l10n.addCustomLogo,
@@ -167,8 +167,8 @@ class _LogoAnimationPreviewDialogState
                                 const SizedBox(height: 8),
                                 AnymeXText(
                                   isPicking
-                                      ? 'Opening file picker...'
-                                      : 'Tap to Choose Logo File',
+                                      ? context.l10n.openingFilePicker
+                                      : context.l10n.tapToChooseLogoFile,
                                   style: const TextStyle(
                                     fontWeight: FontWeight.w600,
                                     fontSize: 13,
@@ -280,7 +280,7 @@ class _LogoAnimationPreviewDialogState
                     const SizedBox(height: 12),
                     AnymeXText(
                       context.l10n.logoName,
-                      style: TextStyle(fontWeight: FontWeight.w600),
+                      style: const TextStyle(fontWeight: FontWeight.w600),
                     ),
                     const SizedBox(height: 8),
                     TextField(
@@ -325,7 +325,7 @@ class _LogoAnimationPreviewDialogState
                         children: [
                           AnymeXText(
                             context.l10n.sizeMode,
-                            style: TextStyle(
+                            style: const TextStyle(
                               fontWeight: FontWeight.w600,
                               fontSize: 13,
                             ),
@@ -347,7 +347,7 @@ class _LogoAnimationPreviewDialogState
                               children: [
                                 AnymeXText(
                                   context.l10n.scaleFactor,
-                                  style: TextStyle(fontSize: 12),
+                                  style: const TextStyle(fontSize: 12),
                                 ),
                                 AnymeXText(
                                   '${(customScale * 100).toInt()}% (${(customScale * 200).toInt()}px)',
@@ -403,7 +403,7 @@ class _LogoAnimationPreviewDialogState
                       _selectedCustomLogoId = newLogo.id;
                       _logoKey = UniqueKey();
                     });
-                    snackBar('Added "${newLogo.name}" successfully!');
+                    snackBar(context.l10n.addedSuccessfully(newLogo.name.toString()));
                   }
                 } catch (e) {
                   snackBar(e.toString().replaceAll('Exception: ', ''));
@@ -434,8 +434,8 @@ class _LogoAnimationPreviewDialogState
                   l.name.trim().toLowerCase() == trimmedName.toLowerCase(),
             );
             final String? errorText = isDuplicate
-                ? 'A logo with this name already exists'
-                : (isEmpty ? 'Name cannot be empty' : null);
+                ? context.l10n.logoNameExists
+                : (isEmpty ? context.l10n.nameCannotBeEmpty : null);
 
             return AnymeXDialog(
               title: context.l10n.editLogoSettings,
@@ -509,7 +509,7 @@ class _LogoAnimationPreviewDialogState
                     const SizedBox(height: 12),
                     AnymeXText(
                       context.l10n.logoName,
-                      style: TextStyle(fontWeight: FontWeight.w600),
+                      style: const TextStyle(fontWeight: FontWeight.w600),
                     ),
                     const SizedBox(height: 8),
                     TextField(
@@ -554,7 +554,7 @@ class _LogoAnimationPreviewDialogState
                         children: [
                           AnymeXText(
                             context.l10n.sizeMode,
-                            style: TextStyle(
+                            style: const TextStyle(
                               fontWeight: FontWeight.w600,
                               fontSize: 13,
                             ),
@@ -576,7 +576,7 @@ class _LogoAnimationPreviewDialogState
                               children: [
                                 AnymeXText(
                                   context.l10n.scaleFactor,
-                                  style: TextStyle(fontSize: 12),
+                                  style: const TextStyle(fontSize: 12),
                                 ),
                                 AnymeXText(
                                   '${(customScale * 100).toInt()}% (${(customScale * 200).toInt()}px)',
@@ -628,7 +628,7 @@ class _LogoAnimationPreviewDialogState
                       _customLogos = CustomLogoService.getCustomLogos();
                       _logoKey = UniqueKey();
                     });
-                    snackBar('Updated "${updated.name}" successfully!');
+                    snackBar(context.l10n.updatedSuccessfully(updated.name.toString()));
                   }
                 } catch (e) {
                   snackBar(e.toString().replaceAll('Exception: ', ''));
@@ -644,7 +644,7 @@ class _LogoAnimationPreviewDialogState
   void _confirmDeleteCustomLogo(CustomLogo logo) {
     AnymeXDialog(
       title: context.l10n.deleteCustomLogo,
-      message: 'Are you sure you want to delete "${logo.name}"?',
+      message: context.l10n.areYouSureYouWantTo2(logo.name.toString()),
       confirmText: context.l10n.delete,
       onConfirm: () async {
         await CustomLogoService.deleteCustomLogo(logo.id);
@@ -656,7 +656,7 @@ class _LogoAnimationPreviewDialogState
             }
             _logoKey = UniqueKey();
           });
-          snackBar('Deleted "${logo.name}"');
+          snackBar(context.l10n.deleted(logo.name.toString()));
         }
       },
     ).show(context);
@@ -823,7 +823,7 @@ class _LogoAnimationPreviewDialogState
             ),
             icon: const Icon(Icons.replay_rounded, size: 16),
             label: AnymeXText(context.l10n.replay,
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
             onPressed: _replayAnimation,
           ),
         ),
@@ -877,7 +877,7 @@ class _LogoAnimationPreviewDialogState
             const SizedBox(height: 16),
             AnymeXText(
               context.l10n.customLogos,
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
             ),
             const SizedBox(height: 8),
             ...List.generate(_customLogos.length, (index) {
@@ -962,7 +962,7 @@ class _LogoAnimationPreviewDialogState
                                     ? 'Original'
                                     : (logo.sizeMode ==
                                             CustomLogoSizeMode.customScale
-                                        ? 'Custom (${(logo.customScale * 100).toInt()}%)'
+                                        ? context.l10n.customScalePercent((logo.customScale * 100).toInt())
                                         : 'Default'),
                                 style: TextStyle(
                                   fontSize: 10,
@@ -1017,7 +1017,7 @@ class _LogoAnimationPreviewDialogState
             const SizedBox(height: 8),
             AnymeXText(
               context.l10n.builtInStyles,
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
             ),
             const SizedBox(height: 8),
           ],
@@ -1027,8 +1027,8 @@ class _LogoAnimationPreviewDialogState
                     _selectedCustomLogoId!.isEmpty)
                 ? _selectedAnimation
                 : null,
-            getTitle: (type) => type.displayName,
-            getSubtitle: (type) => type.description,
+            getTitle: (type) => uiLabel(context.l10n, type.displayName),
+            getSubtitle: (type) => uiLabel(context.l10n, type.description),
             onItemPressed: (type) {
               setState(() {
                 _selectedAnimation = type;

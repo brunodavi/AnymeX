@@ -339,7 +339,7 @@ class _UserMediaListPageState extends State<UserMediaListPage>
                             : Icons.arrow_downward_rounded,
                         size: 16,
                       ),
-                      label: AnymeXText(_sortAscending ? 'Ascending' : 'Descending',
+                      label: AnymeXText(_sortAscending ? context.l10n.ascending : context.l10n.descending,
                           style: const TextStyle(fontSize: 12)),
                     ),
                   ],
@@ -349,7 +349,7 @@ class _UserMediaListPageState extends State<UserMediaListPage>
               ..._SortMode.values.map((mode) {
                 final selected = _sortMode == mode;
                 final label = {
-                  _SortMode.lastUpdated: 'Last Updated',
+                  _SortMode.lastUpdated: Get.context!.l10n.lastUpdated,
                   _SortMode.score: 'Score',
                   _SortMode.title: context.l10n.title,
                   _SortMode.releaseDate: 'Release Date',
@@ -438,7 +438,7 @@ class _UserMediaListPageState extends State<UserMediaListPage>
                           onPressed: () =>
                               setSheetState(() => tempSelected.clear()),
                           child: AnymeXText(context.l10n.clear,
-                              style: TextStyle(fontSize: 12)),
+                              style: const TextStyle(fontSize: 12)),
                         ),
                     ],
                   ),
@@ -505,8 +505,8 @@ class _UserMediaListPageState extends State<UserMediaListPage>
                               borderRadius: BorderRadius.circular(14))),
                       child: AnymeXText(
                         tempSelected.isEmpty
-                            ? 'Show All'
-                            : 'Apply (${tempSelected.length})',
+                            ? context.l10n.showAll
+                            : context.l10n.applyCount(tempSelected.length),
                         style: const TextStyle(fontWeight: FontWeight.w600),
                       ),
                     ),
@@ -533,7 +533,7 @@ class _UserMediaListPageState extends State<UserMediaListPage>
               icon: Icon(Icons.arrow_back_ios_new, color: colors.primary),
             ),
             title: AnymeXText(
-              "${widget.userName}'s $typeLabel List",
+              context.l10n.sList(widget.userName, typeLabel),
               style: TextStyle(fontSize: 16, color: colors.primary),
             ),
           ),
@@ -549,7 +549,7 @@ class _UserMediaListPageState extends State<UserMediaListPage>
               icon: Icon(Icons.arrow_back_ios_new, color: colors.primary),
             ),
             title: AnymeXText(
-              "${widget.userName}'s $typeLabel List",
+              context.l10n.sList(widget.userName, typeLabel),
               style: TextStyle(fontSize: 16, color: colors.primary),
             ),
           ),
@@ -572,7 +572,7 @@ class _UserMediaListPageState extends State<UserMediaListPage>
             icon: Icon(Icons.arrow_back_ios_new, color: colors.primary),
           ),
           title: AnymeXText(
-            "${widget.userName}'s $typeLabel List",
+            context.l10n.sList(widget.userName, typeLabel),
             style: TextStyle(fontSize: 16, color: colors.primary),
           ),
           actions: [
@@ -590,7 +590,8 @@ class _UserMediaListPageState extends State<UserMediaListPage>
                 _searchOpen ? Icons.close_rounded : Iconsax.search_normal,
                 size: 20,
               ),
-              tooltip: _searchOpen ? 'Close search' : 'Search',
+              tooltip:
+                  _searchOpen ? context.l10n.closeSearch : context.l10n.search,
             ),
                         IconButton(
               onPressed: _openRandom,
@@ -643,7 +644,7 @@ class _UserMediaListPageState extends State<UserMediaListPage>
                       Icon(Iconsax.arrow_swap_horizontal,
                           size: 20, color: colors.onSurfaceVariant),
                       const SizedBox(width: 12),
-                      AnymeXText(_isReversed ? 'Default tab order' : 'Reverse tabs'),
+                      AnymeXText(_isReversed ? context.l10n.defaultTabOrder : context.l10n.reverseTabs),
                     ],
                   ),
                 ),
@@ -678,7 +679,7 @@ class _UserMediaListPageState extends State<UserMediaListPage>
                             style: TextStyle(
                                 color: colors.onSurface, fontSize: 14),
                             decoration: InputDecoration(
-                              hintText: 'Search ${typeLabel.toLowerCase()}...',
+                              hintText: context.l10n.search2((typeLabel.toLowerCase()).toString()),
                               hintStyle: TextStyle(
                                   color:
                                       colors.onSurfaceVariant.withOpacity(0.4),
@@ -756,8 +757,8 @@ class _UserMediaListPageState extends State<UserMediaListPage>
                     const SizedBox(height: 12),
                     AnymeXText(
                       _searchQuery.isNotEmpty || _selectedGenres.isNotEmpty
-                          ? 'No matches found'
-                          : 'No entries in $name',
+                          ? context.l10n.noMatchesFound
+                          : context.l10n.noEntriesInTab(name),
                       style: TextStyle(
                           color: colors.onSurfaceVariant.withOpacity(0.6)),
                     ),

@@ -2,6 +2,7 @@ import 'package:anymex/l10n/l10n_extension.dart';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:anymex/controllers/settings/settings.dart';
 import 'package:anymex/utils/logger.dart';
 import 'package:anymex/utils/theme_extensions.dart';
 import 'package:anymex/widgets/non_widgets/snackbar.dart';
@@ -11,6 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:get/get.dart';
 import 'package:http/http.dart' as http;
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:anymex/widgets/anymex_widgets/anymex_text.dart';
 
 class PluginManager {
@@ -105,16 +107,61 @@ class PluginManager {
     );
   }
 
-  Future<PluginRelease?> fetchLatestRelease() async {
+  Future<bool> isBetaChannel() async {
     try {
-      final response = await http.get(
-        Uri.parse(_latestReleaseUrl),
-        headers: const {'Accept': 'application/vnd.github+json'},
-      );
+      if (Get.isRegistered<Settings>() &&
+          Get.find<Settings>().enableBetaUpdates.value) {
+        return true;
+      }
+      final packageInfo = await PackageInfo.fromPlatform();
+      return packageInfo.packageName == 'com.ryan.anymexbeta';
+    } catch (_) {
+      return false;
+    }
+  }
 
-      if (response.statusCode != 200) {
+  Future<PluginRelease?> fetchLatestRelease({bool? isBeta}) async {
+    try {
+      final resolvedBeta = isBeta ?? await isBetaChannel();
+      final channelMetadata =
+          await AnymeXRuntimeBridge.fetchChannelMetadata(isBeta: resolvedBeta);
+
+      final releaseApiUrl = (channelMetadata != null &&
+              channelMetadata.version.isNotEmpty)
+          ? 'https://api.github.com/repos/RyanYuuki/AnymeXExtensionRuntimeBridge/releases/tags/${Uri.encodeComponent(channelMetadata.version)}'
+          : _latestReleaseUrl;
+
+      http.Response? response;
+      try {
+        response = await http.get(
+          Uri.parse(releaseApiUrl),
+          headers: const {'Accept': 'application/vnd.github+json'},
+        );
+      } catch (e) {
+        Logger.e('Failed to fetch runtime host release: $e');
+      }
+
+      if (response == null || response.statusCode != 200) {
+        if (channelMetadata != null && channelMetadata.version.isNotEmpty) {
+          final fallbackUrl = Platform.isAndroid
+              ? channelMetadata.apkUrl
+              : channelMetadata.jarUrl;
+          return PluginRelease(
+            tagName: channelMetadata.version,
+            title: channelMetadata.title,
+            body: '',
+            publishedAt: null,
+            asset: PluginAsset(
+              name: Platform.isAndroid
+                  ? 'anymex_runtime_host.apk'
+                  : 'anymex_desktop_runtime.jar',
+              downloadUrl: fallbackUrl,
+              sizeBytes: 0,
+            ),
+          );
+        }
         Logger.e(
-          'Failed to fetch runtime host release: ${response.statusCode}',
+          'Failed to fetch runtime host release: ${response?.statusCode ?? 'network error'}',
         );
         return null;
       }
@@ -131,22 +178,49 @@ class PluginManager {
             (asset['name'] as String? ?? '').toLowerCase().endsWith(extension),
       );
 
+      final preferredDownloadUrl = channelMetadata != null
+          ? (Platform.isAndroid ? channelMetadata.apkUrl : channelMetadata.jarUrl)
+          : '';
+
       if (assetJson == null) {
+        if (preferredDownloadUrl.isNotEmpty && channelMetadata != null) {
+          return PluginRelease(
+            tagName: channelMetadata.version,
+            title: ((json['name'] as String?)?.trim().isNotEmpty ?? false)
+                ? (json['name'] as String).trim()
+                : channelMetadata.title,
+            body: (json['body'] as String? ?? '').trim(),
+            publishedAt: DateTime.tryParse(json['published_at'] as String? ?? ''),
+            asset: PluginAsset(
+              name: Platform.isAndroid
+                  ? 'anymex_runtime_host.apk'
+                  : 'anymex_desktop_runtime.jar',
+              downloadUrl: preferredDownloadUrl,
+              sizeBytes: 0,
+            ),
+          );
+        }
         Logger.e('Runtime host release has no compatible asset.');
         return null;
       }
 
+      final apiDownloadUrl =
+          (assetJson['browser_download_url'] as String? ?? '').trim();
+
       return PluginRelease(
-        tagName: (json['tag_name'] as String? ?? '').trim(),
+        tagName: (json['tag_name'] as String? ?? channelMetadata?.version ?? '').trim(),
         title: ((json['name'] as String?)?.trim().isNotEmpty ?? false)
             ? (json['name'] as String).trim()
-            : (json['tag_name'] as String? ?? 'Latest Plugin Release').trim(),
+            : (json['tag_name'] as String? ??
+                    channelMetadata?.title ??
+                    'Latest Plugin Release')
+                .trim(),
         body: (json['body'] as String? ?? '').trim(),
         publishedAt: DateTime.tryParse(json['published_at'] as String? ?? ''),
         asset: PluginAsset(
           name: (assetJson['name'] as String? ?? 'anymex_bridge').trim(),
           downloadUrl:
-              (assetJson['browser_download_url'] as String? ?? '').trim(),
+              preferredDownloadUrl.isNotEmpty ? preferredDownloadUrl : apiDownloadUrl,
           sizeBytes: (assetJson['size'] as num?)?.toInt() ?? 0,
         ),
       );
@@ -215,15 +289,55 @@ class PluginManager {
       if (latestPart < installedPart) return false;
     }
 
+    final installedPre = _extractPreRelease(installed);
+    final latestPre = _extractPreRelease(latest);
+    if (installedPre.isNotEmpty && latestPre.isEmpty) return true;
+    if (installedPre.isEmpty && latestPre.isNotEmpty) return false;
+    if (installedPre.isEmpty && latestPre.isEmpty) return false;
+
+    final maxPre = installedPre.length > latestPre.length
+        ? installedPre.length
+        : latestPre.length;
+    for (var index = 0; index < maxPre; index++) {
+      if (index >= installedPre.length) return true;
+      if (index >= latestPre.length) return false;
+      final a = installedPre[index];
+      final b = latestPre[index];
+      final aNum = int.tryParse(a);
+      final bNum = int.tryParse(b);
+      if (aNum != null && bNum != null) {
+        if (bNum > aNum) return true;
+        if (bNum < aNum) return false;
+      } else {
+        final cmp = b.compareTo(a);
+        if (cmp > 0) return true;
+        if (cmp < 0) return false;
+      }
+    }
+
     return false;
   }
 
   List<int> _normalizeVersion(String version) {
     final cleaned = version.toLowerCase().replaceFirst(RegExp(r'^v'), '');
-    final stablePart = cleaned.split('-').first;
+    final stablePart = cleaned.split('-').first.split('+').first;
     return stablePart
         .split('.')
         .map((part) => int.tryParse(part) ?? 0)
+        .toList();
+  }
+
+  List<String> _extractPreRelease(String version) {
+    final cleaned = version.toLowerCase().replaceFirst(RegExp(r'^v'), '');
+    final withoutBuild = cleaned.split('+').first;
+    final dashIndex = withoutBuild.indexOf('-');
+    if (dashIndex < 0 || dashIndex + 1 >= withoutBuild.length) {
+      return const [];
+    }
+    return withoutBuild
+        .substring(dashIndex + 1)
+        .split('.')
+        .where((part) => part.isNotEmpty)
         .toList();
   }
 
@@ -245,7 +359,7 @@ class PluginManager {
     }
 
     if (!await File(apkPath).exists()) {
-      errorSnackBar('Local file not found at: $apkPath');
+      errorSnackBar(Get.context!.l10n.localFileNotFoundAt(apkPath.toString()));
       return false;
     }
 
@@ -284,7 +398,7 @@ class PluginManager {
       errorSnackBar(Get.context!.l10n.syncCompletedButThePluginIs);
       return false;
     } catch (e) {
-      errorSnackBar('Sync failed: $e');
+      errorSnackBar(Get.context!.l10n.syncFailed2(e.toString()));
       return false;
     }
   }
@@ -292,7 +406,7 @@ class PluginManager {
   Future<bool> forceSyncLocalApk() async {
     const localPath = '/storage/emulated/0/AnymeX/anymex_runtime_host.apk';
     if (!await File(localPath).exists()) {
-      errorSnackBar('Local APK not found at: $localPath');
+      errorSnackBar(Get.context!.l10n.localApkNotFoundAt(localPath.toString()));
       return false;
     }
 
@@ -388,7 +502,7 @@ class _PluginReleaseSheetState extends State<_PluginReleaseSheet>
         setState(() {
           _isLoadingRelease = false;
         });
-        errorSnackBar('Error: $e');
+        errorSnackBar(context.l10n.error2(e.toString()));
         Navigator.of(context).pop();
       }
     }
@@ -406,8 +520,13 @@ class _PluginReleaseSheetState extends State<_PluginReleaseSheet>
     if (bridge.isDownloading.value) return;
 
     try {
+      final isBeta = await widget.manager.isBetaChannel();
       await AnymeXRuntimeBridge.setupRuntime(
+        customDownloadUrl: _release!.asset.downloadUrl.isNotEmpty
+            ? _release!.asset.downloadUrl
+            : null,
         force: widget.mode == _PluginSheetMode.update,
+        isBeta: isBeta,
       );
 
       if (bridge.isReady.value) {
@@ -420,13 +539,13 @@ class _PluginReleaseSheetState extends State<_PluginReleaseSheet>
           });
           successSnackBar(
             widget.mode == _PluginSheetMode.install
-                ? 'Plugin installed successfully.'
-                : 'Plugin updated successfully.',
+                ? context.l10n.pluginInstalledSuccess
+                : context.l10n.pluginUpdatedSuccess,
           );
         }
       }
     } catch (error) {
-      if (mounted) errorSnackBar('Plugin installation failed: $error');
+      if (mounted) errorSnackBar(context.l10n.pluginInstallationFailed(error.toString()));
     }
   }
 
@@ -513,7 +632,7 @@ class _PluginReleaseSheetState extends State<_PluginReleaseSheet>
                 child: SingleChildScrollView(
                   child: MarkdownBody(
                     data: _release!.body.isEmpty
-                        ? 'No changelog provided for this release.'
+                        ? context.l10n.noChangelogProvided
                         : _release!.body,
                     selectable: true,
                   ),
@@ -571,8 +690,8 @@ class _PluginReleaseSheetState extends State<_PluginReleaseSheet>
             children: [
               AnymeXText(
                 widget.mode == _PluginSheetMode.install
-                    ? 'Plugin Setup'
-                    : 'Plugin Update Available',
+                    ? context.l10n.pluginSetup
+                    : context.l10n.pluginUpdateAvailable,
                 style: theme.textTheme.titleMedium?.copyWith(
                   fontWeight: FontWeight.bold,
                   fontSize: 18,
@@ -612,21 +731,21 @@ class _PluginReleaseSheetState extends State<_PluginReleaseSheet>
         children: [
           _buildMetaRow(
             colors,
-            'Installed version',
+            context.l10n.installedVersion,
             widget.installedVersion.isEmpty
-                ? 'Not installed'
+                ? context.l10n.notInstalledLower
                 : widget.installedVersion,
           ),
           const SizedBox(height: 8),
           _buildMetaRow(
             colors,
-            'Latest version',
+            context.l10n.latestVersion,
             _release!.tagName,
           ),
           const SizedBox(height: 8),
           _buildMetaRow(
             colors,
-            'File size',
+            context.l10n.fileSizeLabel,
             Platform.isAndroid || Platform.isIOS
                 ? _formatBytes(_release!.asset.sizeBytes)
                 : (widget.mode == _PluginSheetMode.install
@@ -692,8 +811,8 @@ class _PluginReleaseSheetState extends State<_PluginReleaseSheet>
               isComplete
                   ? 'Done'
                   : (widget.mode == _PluginSheetMode.install
-                      ? 'Download & Install'
-                      : 'Update Plugin'),
+                      ? context.l10n.downloadAndInstall
+                      : context.l10n.updatePlugin),
               style: theme.textTheme.labelLarge?.copyWith(
                 color: colors.onPrimary,
                 fontWeight: FontWeight.w600,

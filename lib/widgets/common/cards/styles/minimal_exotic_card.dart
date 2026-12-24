@@ -1,3 +1,4 @@
+import 'package:get/get.dart';
 import 'package:anymex/controllers/settings/methods.dart';
 import 'package:anymex/controllers/settings/settings.dart';
 import 'package:anymex/utils/extension_utils.dart';
@@ -6,9 +7,11 @@ import 'package:anymex/utils/theme_extensions.dart';
 import 'package:anymex/widgets/common/cards/base_card.dart';
 import 'package:anymex/widgets/common/cards/card_components.dart';
 import 'package:anymex/widgets/common/cards/media_card_registry.dart';
+import 'package:anymex/widgets/anymex_widgets/anymex_border.dart';
 import 'package:anymex/widgets/anymex_widgets/anymex_text.dart';
 import 'package:anymex_extension_runtime_bridge/Models/Source.dart';
 import 'package:flutter/material.dart';
+import 'package:anymex/l10n/l10n_extension.dart';
 
 class MinimalExoticCardStyle implements MediaCardStyle {
   @override
@@ -16,7 +19,7 @@ class MinimalExoticCardStyle implements MediaCardStyle {
   @override
   String get displayName => 'Minimal Exotic';
   @override
-  String get description => 'Bordered card with bottom gradient title and action banner.';
+  String get description => Get.context!.l10n.cardMinimalExoticDesc;
 
   @override
   double getHeight(bool isDesktop) =>
@@ -81,9 +84,10 @@ class MinimalExoticCard extends CarouselCard {
             child: Container(
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(12.toDouble().multiplyRoundness()),
-                border: Border.all(
-                  color: primaryColor.opaque(0.3, iReallyMeanIt: true),
-                  width: 2,
+                border: AnymeXBorder.boxBorder(
+                  context,
+                  width: 1.5,
+                  specularColor: primaryColor.opaque(0.7, iReallyMeanIt: true),
                 ),
               ),
               child: ClipRRect(
@@ -100,6 +104,7 @@ class MinimalExoticCard extends CarouselCard {
                     ),
                     if (variant == DataVariant.library)
                       buildCardBadgeV2(context, variant, type),
+                    buildScoreBadge(context, variant),
                     if (shouldShowTitle())
                       Positioned(
                         left: 0,
@@ -140,7 +145,7 @@ class MinimalExoticCard extends CarouselCard {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (variant == DataVariant.library) ...[
-            AnymeXText(!type.isAnime ? 'Chapter ' : 'Episode ',
+            AnymeXText(!type.isAnime ? context.l10n.chapter : context.l10n.episode5,
               size: 12,
               color: context.colors.onPrimary,
               variant: TextVariant.bold,

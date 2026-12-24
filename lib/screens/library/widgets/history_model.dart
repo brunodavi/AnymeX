@@ -6,11 +6,10 @@ import 'package:anymex/screens/manga/details_page.dart';
 import 'package:anymex/screens/novel/details/details_view.dart';
 import 'package:anymex/controllers/source/episode_source_context_resolver.dart';
 import 'package:anymex/controllers/source/source_controller.dart';
-import 'package:anymex/controllers/service_handler/service_handler.dart';
 import 'package:anymex/controllers/track/track_binding_controller.dart';
-import 'package:anymex/database/data_keys/keys.dart';
 import 'package:anymex/database/isar_models/offline_media.dart';
 import 'package:anymex/database/isar_models/episode.dart';
+import 'package:anymex/services/local_library/local_library_paths.dart';
 import 'package:anymex/screens/anime/widgets/track_dialog.dart' as anime_track;
 import 'package:anymex/screens/manga/widgets/track_dialog.dart' as manga_track;
 import 'package:anymex/database/isar_models/video.dart' as local_video;
@@ -133,9 +132,11 @@ VoidCallback _buildHistoryCoverTapHandler(OfflineMedia media, ItemType type) {
     final tag = '${media.id}_history_${DateTime.now().millisecondsSinceEpoch}';
     final mediaModel = Media.fromOfflineMedia(media, type);
     if (type.isAnime) {
-      navigateWithAnimation(() => AnimeDetailsPage(media: mediaModel, tag: tag));
+      navigateWithAnimation(() =>
+          AnimeDetailsPage(media: mediaModel, tag: tag, isLibraryEntry: true));
     } else if (type.isManga) {
-      navigateWithAnimation(() => MangaDetailsPage(media: mediaModel, tag: tag));
+      navigateWithAnimation(() =>
+          MangaDetailsPage(media: mediaModel, tag: tag, isLibraryEntry: true));
     } else {
       final sourceName = media.season ?? '';
       final source = sourceName.isNotEmpty
@@ -145,6 +146,7 @@ VoidCallback _buildHistoryCoverTapHandler(OfflineMedia media, ItemType type) {
             source: source,
             media: mediaModel,
             tag: tag,
+            isLibraryEntry: true,
           ));
     }
   };
@@ -181,20 +183,23 @@ Future<void> _handleMangaTap(OfflineMedia media) async {
   }
 
   final sourceName = chapter.sourceName;
-  if (sourceName == null || sourceName.isEmpty) {
+  final isLocal =
+      LocalLibraryPaths.isLocalMediaId(media.mediaId) || sourceName == 'local';
+  if (!isLocal && (sourceName == null || sourceName.isEmpty)) {
     snackBar(Get.context!.l10n.cantPlaySinceUserClosedThe);
     return;
   }
 
-  final source =
-      Get.find<SourceController>().getMangaExtensionByName(sourceName);
-  if (source == null) {
-    snackBar("Install $sourceName First, Then Click");
+  final source = isLocal
+      ? null
+      : Get.find<SourceController>().getMangaExtensionByName(sourceName!);
+  if (!isLocal && source == null) {
+    snackBar(Get.context!.l10n.installFirstThenClick(sourceName.toString()));
     return;
   }
 
   var chapters = media.chapters ?? [];
-  if (chapters.length <= 1) {
+  if (!isLocal && chapters.length <= 1 && source != null) {
     Get.dialog(
       const Center(child: AnymeXProgressIndicator()),
       barrierDismissible: false,
@@ -219,26 +224,12 @@ Future<void> _handleMangaTap(OfflineMedia media) async {
   }
 
   final mediaModel = convertOfflineToMedia(media);
-  final dbId = '${mediaModel.id}_${mediaModel.serviceType.name}_${mediaModel.type}';
-  final savedTracking = DynamicKeys.trackingPermission.get<bool?>(dbId);
-
-  bool? shouldTrack;
-  final isExtension = mediaModel.serviceType == ServicesType.extensions;
-  final hasTrackBinding = Get.isRegistered<TrackBindingController>() &&
-      Get.find<TrackBindingController>().hasAnyBinding(mediaModel.id);
-
-  if (savedTracking != null) {
-    shouldTrack = savedTracking;
-  } else if (isExtension) {
-    shouldTrack = hasTrackBinding;
-  } else if (General.shouldAskForTrack.get(true) == false) {
-    shouldTrack = true;
-  } else if (Get.context != null) {
-    shouldTrack =
-        await manga_track.showTrackingDialog(Get.context!, dbId: dbId);
-  } else {
-    shouldTrack = !isExtension;
-  }
+  final shouldTrack = await TrackBindingController.resolveShouldTrack(
+    media: mediaModel,
+    context: Get.context,
+    requireOnlineAuth: false,
+    askDialog: (ctx, id) => manga_track.showTrackingDialog(ctx, dbId: id),
+  );
 
   if (shouldTrack == null) return;
 
@@ -246,7 +237,7 @@ Future<void> _handleMangaTap(OfflineMedia media) async {
         anilistData: mediaModel,
         chapterList: chapters,
         currentChapter: chapter,
-        shouldTrack: shouldTrack!,
+        shouldTrack: shouldTrack,
       ));
 }
 
@@ -261,15 +252,18 @@ Future<void> _handleNovelTap(OfflineMedia media) async {
   }
 
   final sourceName = chapter.sourceName;
-  if (sourceName == null || sourceName.isEmpty) {
+  final isLocal =
+      LocalLibraryPaths.isLocalMediaId(media.mediaId) || sourceName == 'local';
+  if (!isLocal && (sourceName == null || sourceName.isEmpty)) {
     snackBar(Get.context!.l10n.cantReadSinceUserClosedThe);
     return;
   }
 
-  final source =
-      Get.find<SourceController>().getNovelExtensionByName(sourceName);
-  if (source == null) {
-    snackBar("Install $sourceName First, Then Click");
+  final source = isLocal
+      ? null
+      : Get.find<SourceController>().getNovelExtensionByName(sourceName!);
+  if (!isLocal && source == null) {
+    snackBar(Get.context!.l10n.installFirstThenClick(sourceName.toString()));
     return;
   }
 
@@ -296,14 +290,36 @@ Future<void> _handleAnimeTap(OfflineMedia media) async {
   }
 
   final sourceName = currentEpisode.source;
-  if (sourceName == null || sourceName.isEmpty) {
+  final isLocal =
+      LocalLibraryPaths.isLocalMediaId(media.mediaId) || sourceName == 'local';
+  if (!isLocal && (sourceName == null || sourceName.isEmpty)) {
     snackBar(Get.context!.l10n.cantPlaySinceUserClosedThe);
     return;
   }
 
-  final source = Get.find<SourceController>().getExtensionByValue(sourceName);
+  if (isLocal) {
+    final mediaModel = convertOfflineToMedia(media);
+    final shouldTrack = await TrackBindingController.resolveShouldTrack(
+      media: mediaModel,
+      requireOnlineAuth: false,
+    );
+    final tracks = currentEpisode.videoTracks?.isNotEmpty == true
+        ? currentEpisode.videoTracks!
+        : [currentEpisode.currentTrack!];
+    navigate(() => WatchScreen(
+          episodeSrc: currentEpisode.currentTrack!,
+          episodeList: episodeList,
+          anilistData: mediaModel,
+          currentEpisode: currentEpisode,
+          episodeTracks: tracks,
+          shouldTrack: shouldTrack ?? false,
+        ));
+    return;
+  }
+
+  final source = Get.find<SourceController>().getExtensionByValue(sourceName!);
   if (source == null) {
-    snackBar("Install $sourceName First, Then Click");
+    snackBar(Get.context!.l10n.installFirstThenClick(sourceName.toString()));
     return;
   }
 
@@ -325,21 +341,12 @@ Future<void> _handleAnimeTap(OfflineMedia media) async {
     logSession.close();
 
     final mediaModel = convertOfflineToMedia(media);
-    final dbId = '${mediaModel.id}_${mediaModel.serviceType.name}_${mediaModel.type}';
-    final savedTracking = DynamicKeys.trackingPermission.get<bool?>(dbId);
-
-    bool? shouldTrack;
-    if (savedTracking != null) {
-      shouldTrack = savedTracking;
-    } else if (General.shouldAskForTrack.get(true) == false) {
-      shouldTrack = true;
-    } else if (Get.context != null) {
-      shouldTrack = mediaModel.serviceType == ServicesType.extensions
-          ? false
-          : await anime_track.showTrackingDialog(Get.context!, dbId: dbId);
-    } else {
-      shouldTrack = mediaModel.serviceType != ServicesType.extensions;
-    }
+    final shouldTrack = await TrackBindingController.resolveShouldTrack(
+      media: mediaModel,
+      context: Get.context,
+      requireOnlineAuth: false,
+      askDialog: (ctx, id) => anime_track.showTrackingDialog(ctx, dbId: id),
+    );
 
     if (shouldTrack == null) return;
 
@@ -372,7 +379,7 @@ Future<void> _handleAnimeTap(OfflineMedia media) async {
           anilistData: mediaModel,
           currentEpisode: currentEpisode,
           episodeTracks: playbackData.tracks,
-          shouldTrack: shouldTrack!,
+          shouldTrack: shouldTrack,
           refreshEpisodes: refreshEpisodes,
         ));
   } catch (e) {
@@ -707,7 +714,7 @@ class _LoaderLogSession {
                     Expanded(
                       child: AnymeXText(
                         Get.context!.l10n.preparingStream,
-                        style: TextStyle(
+                        style: const TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w700,
                         ),
@@ -798,7 +805,9 @@ String formattedDate(int milliseconds) {
 
 String formatProgressText(OfflineMedia data, bool isManga) {
   if (isManga) {
-    return 'PAGE ${data.currentChapter?.pageNumber ?? '0'} / ${data.currentChapter?.totalPages ?? '??'}';
+    return Get.context!.l10n.pageCurrentOfTotalUpper(
+        (data.currentChapter?.pageNumber ?? '0').toString(),
+        (data.currentChapter?.totalPages ?? '??').toString());
   } else {
     if (data.currentEpisode?.durationInMilliseconds == null ||
         data.currentEpisode?.timeStampInMilliseconds == null) {
@@ -815,8 +824,10 @@ String formatProgressText(OfflineMedia data, bool isManga) {
     final seconds = twoDigits(timeLeft.inSeconds.remainder(60));
     final hours = (timeLeft.inHours);
 
-    if (hours > 0) return '${twoDigits(hours)}:$minutes:$seconds left';
-
-    return '$minutes:$seconds left';
+    if (hours > 0) {
+      return Get.context!.l10n
+          .hmsLeft(twoDigits(hours), minutes, seconds);
+    }
+    return Get.context!.l10n.msLeft(minutes, seconds);
   }
 }

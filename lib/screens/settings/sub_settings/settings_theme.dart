@@ -4,7 +4,9 @@ import 'package:anymex/controllers/settings/settings.dart';
 import 'package:anymex/controllers/theme.dart';
 import 'package:anymex/database/data_keys/keys.dart';
 import 'package:anymex/models/logo_animation_type.dart';
+import 'package:anymex/screens/settings/sub_settings/settings_fonts.dart';
 import 'package:anymex/utils/liquid.dart';
+import 'package:anymex/widgets/anymex_widgets/anymex_tabbar.dart';
 import 'package:anymex/widgets/anymex_widgets/anymex_tile.dart';
 import 'package:anymex/widgets/anymex_widgets/anymex_dialog.dart';
 import 'package:anymex/widgets/anymex_widgets/anymex_section_builder.dart';
@@ -44,6 +46,7 @@ class _SettingsThemeState extends State<SettingsTheme> {
   ];
   String themeMode = "Light";
   late List<Map<String, dynamic>> customColorMap;
+  int _selectedTab = 0;
 
   @override
   void initState() {
@@ -191,11 +194,31 @@ class _SettingsThemeState extends State<SettingsTheme> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _buildThemeTab(),
-                const SizedBox(height: 20),
-                _buildWallpaperTab(),
-                const SizedBox(height: 20),
-                _buildExtrasTab(),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 16),
+                  child: AnymeXTabBar(
+                    selectTabs: [
+                      context.l10n.theme,
+                      context.l10n.fontsTypography,
+                    ],
+                    icons: const [
+                      Icons.palette_rounded,
+                      Icons.font_download_rounded,
+                    ],
+                    selectedIndex: _selectedTab,
+                    theme: AnymeXTabBarTheme.expandingCapsule,
+                    size: AnymeXTabBarSize.s,
+                    onTabSelected: (idx) => setState(() => _selectedTab = idx),
+                  ),
+                ),
+                if (_selectedTab == 0) ...[
+                  _buildThemeTab(),
+                  const SizedBox(height: 20),
+                  _buildWallpaperTab(),
+                  const SizedBox(height: 20),
+                  _buildExtrasTab(),
+                ] else
+                  const SettingsFonts(embedded: true),
               ],
             ),
           ),
@@ -273,7 +296,11 @@ class _SettingsThemeState extends State<SettingsTheme> {
               if (!settings.useGrainTexture) return const SizedBox.shrink();
               final val = settings.grainIntensity;
               final intensities = [0.03, 0.07, 0.15];
-              final labels = ['Low', 'Medium', 'High'];
+              final labels = [
+                context.l10n.intensityLow,
+                context.l10n.intensityMedium,
+                context.l10n.intensityHigh,
+              ];
               final current = val <= 0.04
                   ? 0.03
                   : val <= 0.10
@@ -339,7 +366,7 @@ class _SettingsThemeState extends State<SettingsTheme> {
               title: context.l10n.resetToDefaultPicture,
               showChevron: false,
               subtitle: context.l10n.resetToDefaultWallpaper,
-              onTap: () => settings.liquidBackgroundPath = "",
+              onTap: () => Liquid.clearLiquidBackground(),
             ),
           ],
         ],
@@ -702,7 +729,12 @@ class _SettingsThemeState extends State<SettingsTheme> {
                 ),
                 const SizedBox(height: 10),
                 AnymeXText(
-                  theme['label'],
+                  switch (theme['label']) {
+                    'Light' => context.l10n.themeLight,
+                    'Dark' => context.l10n.dark,
+                    'System' => context.l10n.themeSystem,
+                    _ => theme['label'] as String,
+                  },
                   style: const TextStyle(fontWeight: FontWeight.bold),
                 ),
               ],
@@ -920,8 +952,8 @@ class _SettingsThemeState extends State<SettingsTheme> {
                     controller: controller,
                     decoration: InputDecoration(
                       labelText: context.l10n.hexColorCode,
-                      hintText: '#3F51B5 or 3F51B5',
-                      errorText: isValid ? null : 'Invalid Hex color code',
+                      hintText: context.l10n.n3f51b5Or3f51b5,
+                      errorText: isValid ? null : context.l10n.invalidHexColorCode,
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(12),
                       ),

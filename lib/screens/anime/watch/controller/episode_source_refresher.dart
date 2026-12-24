@@ -21,6 +21,9 @@ class EpisodeListPipeline {
 
   static List<Episode> renew(List<Episode> episodes) {
     for (final episode in episodes) {
+      if (episode.title?.toLowerCase().contains('[filler]') ?? false) {
+        episode.filler = true;
+      }
       final info = parseEpisodeInfo(episode.number, episode.title);
       if (info.number.isNotEmpty && info.number != episode.number) {
         episode.number = info.number;

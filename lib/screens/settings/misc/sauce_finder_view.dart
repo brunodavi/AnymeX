@@ -1,5 +1,4 @@
 import 'package:anymex/l10n/l10n_extension.dart';
-import 'package:get/get.dart';
 import 'dart:io';
 import 'package:anymex/controllers/service_handler/service_handler.dart';
 import 'package:anymex/models/Media/media.dart';
@@ -46,7 +45,7 @@ class _SauceFinderViewState extends State<SauceFinderView> {
       }
     } catch (e) {
       setState(() {
-        _errorMessage = 'Failed to pick image: ${e.toString()}';
+        _errorMessage = context.l10n.failedToPickImage(e.toString());
       });
     }
   }
@@ -671,7 +670,7 @@ class _SauceFinderViewState extends State<SauceFinderView> {
                     ),
                     const SizedBox(width: 12),
                     _buildInfoTag(
-                      '$similarity% Match',
+                      context.l10n.percentMatch(similarity.toString()),
                       Icons.analytics_rounded,
                       colorScheme.secondaryContainer,
                       colorScheme.onSecondaryContainer,

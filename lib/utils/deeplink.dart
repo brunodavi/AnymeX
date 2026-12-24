@@ -1,6 +1,7 @@
 import 'package:anymex/l10n/l10n_extension.dart';
 import 'package:anymex/controllers/service_handler/params.dart';
 import 'package:anymex/controllers/service_handler/service_handler.dart';
+import 'package:anymex/controllers/source/source_controller.dart';
 import 'package:anymex/controllers/services/anilist/compatibility_controller.dart';
 import 'package:anymex/controllers/watchium/watchium_service.dart';
 import 'package:anymex/database/data_keys/keys.dart';
@@ -14,6 +15,10 @@ import 'package:anymex/utils/function.dart';
 import 'package:anymex/utils/logger.dart';
 import 'package:anymex/widgets/non_widgets/snackbar.dart';
 import 'package:anymex/widgets/watchium/watchium_server_sheet.dart';
+import 'package:anymex/screens/anime/watch/watch_view.dart';
+import 'package:anymex/database/isar_models/episode.dart';
+import 'package:anymex/database/isar_models/video.dart' as model;
+import 'package:path/path.dart' as p;
 import 'package:anymex_extension_runtime_bridge/ExtensionManager.dart';
 import 'package:anymex_extension_runtime_bridge/Models/Source.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
@@ -21,6 +26,56 @@ import 'package:get/get.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 class Deeplink {
+  static Future<bool> _tryResolveExtensionUrl(Uri uri) async {
+    if (!Get.isRegistered<SourceController>()) return false;
+    final sc = Get.find<SourceController>();
+    final rawUrl = uri.toString();
+    final candidates = <({Source source, ItemType type})>[
+      for (final s in sc.installedExtensions)
+        (source: s, type: ItemType.anime),
+      for (final s in sc.installedMangaExtensions)
+        (source: s, type: ItemType.manga),
+      for (final s in sc.installedNovelExtensions)
+        (source: s, type: ItemType.novel),
+    ];
+    for (final entry in candidates) {
+      final baseUrl = entry.source.baseUrl ?? '';
+      if (baseUrl.isEmpty) continue;
+      final baseHost = Uri.tryParse(baseUrl)?.host.toLowerCase() ?? '';
+      if (baseHost.isEmpty || !uri.host.toLowerCase().contains(baseHost)) {
+        continue;
+      }
+      try {
+        final resolved = await entry.source.methods.resolveUrl(rawUrl);
+        if (resolved == null) continue;
+        final media = entry.type == ItemType.anime
+            ? Media.froDMedia(resolved, entry.type)
+            : Media.fromDManga(resolved, entry.type);
+        media.sourceId = entry.source.id;
+        media.sourceName = entry.source.name;
+        if (entry.type == ItemType.manga) {
+          sc.setActiveSource(entry.source);
+          navigate(
+            () => MangaDetailsPage(
+              media: media,
+              tag: '${media.id}-resolved',
+            ),
+          );
+        } else {
+          sc.setActiveSource(entry.source);
+          navigate(
+            () => AnimeDetailsPage(
+              media: media,
+              tag: '${media.id}-resolved',
+            ),
+          );
+        }
+        return true;
+      } catch (_) {}
+    }
+    return false;
+  }
+
   static Future<void> handleDeepLink(Uri uri) async {
     print("HANDLING DEEEPLIINK => ${uri.toString()}");
 
@@ -41,10 +96,13 @@ class Deeplink {
       }
     }
 
-    final illegalSchemes = extensionManager?.managers
-            .expand((e) => e.schemes.toList())
-            .toList() ??
-        [];
+    final illegalSchemes =
+        extensionManager?.supportedSchemes ?? ExtensionManager.allSupportedSchemes;
+
+    if (_isMediaFileUri(uri)) {
+      _openLocalMediaUri(uri);
+      return;
+    }
 
     if (_isThemeDeepLink(uri)) {
       _handleThemeDeepLink(uri);
@@ -67,6 +125,11 @@ class Deeplink {
       return;
     }
 
+    if (uri.scheme == 'http' || uri.scheme == 'https') {
+      final resolved = await _tryResolveExtensionUrl(uri);
+      if (resolved) return;
+    }
+
     if (extensionManager == null ||
         !illegalSchemes.contains(uri.scheme.toLowerCase())) {
       return;
@@ -75,9 +138,9 @@ class Deeplink {
     bool isRepoAdded = false;
     if (uri.scheme.toLowerCase() == 'kotatsu') {
       snackBar(
-          "Adding Kotatsu repository. This will take at least 1-2 minutes, please wait...");
+          Get.context!.l10n.addingKotatsuRepositoryThisWillTake);
     } else {
-      snackBar("Adding repo... please wait.");
+      snackBar(Get.context!.l10n.addingRepoPleaseWait);
     }
     final manager = extensionManager.managers;
     for (final handler in manager) {
@@ -90,12 +153,85 @@ class Deeplink {
     }
     snackBar(
       isRepoAdded
-          ? "Added Repo Links Successfully!"
-          : "Missing or invalid parameters in the link.",
+          ? Get.context!.l10n.addedRepoLinksSuccessfully
+          : Get.context!.l10n.missingInvalidLinkParams,
+    );
+  }
+
+  static const Set<String> _mediaExtensions = {
+    '.mp4',
+    '.mkv',
+    '.webm',
+    '.avi',
+    '.mov',
+    '.m4v',
+    '.ts',
+    '.flv',
+    '.wmv',
+    '.mp3',
+    '.flac',
+    '.m4a',
+    '.aac',
+    '.ogg',
+    '.opus',
+    '.wav',
+  };
+
+  static bool isMediaFilePath(String raw) {
+    final lower = raw.trim().toLowerCase();
+    return _mediaExtensions.any(lower.endsWith);
+  }
+
+  static bool _isMediaFileUri(Uri uri) {
+    final scheme = uri.scheme.toLowerCase();
+    if (scheme == 'content') return true;
+    if (scheme == 'file') return isMediaFilePath(uri.path);
+    return false;
+  }
+
+  static Future<void> _openLocalMediaUri(Uri uri) async {
+    final target = uri.scheme.toLowerCase() == 'file'
+        ? uri.toFilePath()
+        : uri.toString();
+    final title = uri.scheme.toLowerCase() == 'file'
+        ? p.basenameWithoutExtension(target)
+        : (uri.pathSegments.isNotEmpty
+            ? uri.pathSegments.last
+            : 'Local Media');
+
+    var attempts = 0;
+    while (Get.context == null && attempts < 30) {
+      await Future.delayed(const Duration(milliseconds: 200));
+      attempts++;
+    }
+    if (Get.context == null) return;
+
+    final episode = Episode(number: '1', title: title, link: target);
+    final video = model.Video(
+      url: target,
+      quality: 'Local',
+      originalUrl: target,
+    );
+    final media = Media(
+      id: 'local_intent_${target.hashCode}',
+      title: title,
+      serviceType: ServicesType.extensions,
+    );
+
+    navigate(
+      () => WatchScreen(
+        episodeSrc: video,
+        episodeList: [episode],
+        anilistData: media,
+        currentEpisode: episode,
+        episodeTracks: [video],
+        shouldTrack: false,
+      ),
     );
   }
 
   static bool isDeepLink(Uri uri) {
+    if (_isMediaFileUri(uri)) return true;
     final scheme = uri.scheme.toLowerCase();
     if (scheme == 'anymex' || scheme == 'kotatsu') return true;
     if (_isThemeDeepLink(uri)) return true;
@@ -103,14 +239,10 @@ class Deeplink {
     if (_isAnimatchDeepLink(uri)) return true;
     if (_parseMediaTarget(uri) != null) return true;
 
-    if (Get.isRegistered<ExtensionManager>()) {
-      try {
-        final extensionManager = Get.find<ExtensionManager>();
-        final schemes =
-            extensionManager.managers.expand((e) => e.schemes.toList()).toSet();
-        if (schemes.contains(scheme)) return true;
-      } catch (_) {}
-    }
+    final schemes = Get.isRegistered<ExtensionManager>()
+        ? Get.find<ExtensionManager>().supportedSchemes
+        : ExtensionManager.allSupportedSchemes;
+    if (schemes.contains(scheme)) return true;
 
     return scheme.isNotEmpty && scheme != 'http' && scheme != 'https';
   }
@@ -178,7 +310,7 @@ class Deeplink {
       return;
     }
     if (type != 'player') {
-      errorSnackBar('Unsupported theme type "$type". Supported: player.');
+      errorSnackBar(Get.context!.l10n.unsupportedThemeTypeSupportedPlayer(type.toString()));
       return;
     }
 
@@ -188,14 +320,14 @@ class Deeplink {
       return;
     }
 
-    snackBar('Importing player theme from link...');
+    snackBar(Get.context!.l10n.importingPlayerThemeFromLink);
     final result = await PlayerControlThemeRegistry.importFromUrl(rawUrl);
 
     if (result.hasErrors) {
       final extra = result.errors.length > 1
-          ? ' (+${result.errors.length - 1} more issue(s))'
+          ? Get.context!.l10n.moreIssuesSuffix(result.errors.length - 1)
           : '';
-      errorSnackBar('Theme is invalid: ${result.errors.first}$extra');
+      errorSnackBar(Get.context!.l10n.themeIsInvalid(result.errors.first.toString(), extra.toString()));
       return;
     }
 
@@ -203,12 +335,12 @@ class Deeplink {
     final label = imported == 1 ? 'theme' : 'themes';
     if (result.hasWarnings) {
       final more = result.warnings.length > 1
-          ? ' (+${result.warnings.length - 1} more warning(s))'
+          ? Get.context!.l10n.moreWarningsSuffix(result.warnings.length - 1)
           : '';
       warningSnackBar(
-          'Theme imported with warning: ${result.warnings.first}$more');
+          Get.context!.l10n.themeImportedWithWarning(result.warnings.first.toString(), more));
     } else {
-      successSnackBar('Theme JSON is valid. Imported $imported $label.');
+      successSnackBar(Get.context!.l10n.themeJsonIsValidImported(imported.toString(), label.toString()));
     }
   }
 
@@ -547,7 +679,7 @@ class Deeplink {
     }
 
     final watchium = Get.find<WatchiumService>();
-    successSnackBar('Joining room $code...');
+    successSnackBar(Get.context!.l10n.joiningRoom(code.toString()));
 
     // First get room info to navigate to the anime
     final roomInfo = await watchium.getRoomInfo(code);
@@ -567,10 +699,10 @@ class Deeplink {
     if (!ok) {
       final err = watchium.error.value;
       Logger.w('Watchium deep link: join failed: $err', 'DEEPLINK');
-      errorSnackBar('Failed to join room: $err');
+      errorSnackBar(Get.context!.l10n.failedToJoinRoom(err.toString()));
     } else {
       Logger.i('Watchium deep link: joined room $code successfully', 'DEEPLINK');
-      successSnackBar('Joined room $code!');
+      successSnackBar(Get.context!.l10n.joinedRoom(code.toString()));
       // Wait for room state to populate from socket
       await Future.delayed(const Duration(milliseconds: 1500));
       final rs = watchium.roomState.value;
@@ -642,7 +774,7 @@ class Deeplink {
       return;
     }
 
-    snackBar('Calculating AniMatch compatibility for $user1 & $user2...');
+    snackBar(Get.context!.l10n.calculatingAnimatchCompatibilityFor(user1.toString(), user2.toString()));
 
     final controller = Get.isRegistered<CompatibilityController>()
         ? Get.find<CompatibilityController>()

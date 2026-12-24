@@ -10,7 +10,7 @@ import 'package:anymex/screens/anime/details/controller/media_details_controller
 import 'package:anymex/screens/anime/details/media_details_page.dart';
 import 'package:anymex/screens/anime/studio_details_page.dart';
 import 'package:anymex/screens/anime/themes/anime_theme_dialog.dart';
-import 'package:anymex/screens/anime/themes/anime_theme_view.dart';
+import 'package:anymex/screens/anime/details/widgets/trailer_embed_section.dart';
 import 'package:anymex/screens/anime/widgets/watch_order_page.dart';
 import 'package:anymex/screens/anime/widgets/social_section.dart';
 import 'package:anymex/screens/news/news_page.dart';
@@ -26,9 +26,12 @@ import 'package:anymex/widgets/anymex_widgets/anymex_section_builder.dart';
 import 'package:anymex/widgets/anymex_widgets/anymex_image.dart';
 import 'package:anymex/widgets/common/baked_blur_image.dart';
 import 'package:anymex_extension_runtime_bridge/anymex_extension_runtime_bridge.dart';
+import 'package:anymex/widgets/common/translatable_text.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:material_3_expressive/material_3_expressive.dart';
+import 'package:anymex/l10n/ui_labels.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 Widget buildMediaStatsSection(
     BuildContext context, MediaDetailsController controller) {
@@ -58,9 +61,18 @@ Widget buildMediaStatsSection(
             )
           : null;
   final seasonsCard = buildSeasonsSection(context, media);
+  final themesCard =
+      controller.isAnime ? buildThemesSection(context, controller) : null;
+  final trailerCard =
+      (controller.isAnime && media.trailer != null && media.trailer!.isYoutube)
+          ? buildTrailerSection(context, media)
+          : null;
   final extrasCard = controller.isAnime
       ? buildExtrasSection(context, media, controller)
       : null;
+  final extensionInfoCard = buildExtensionExtraInfoCard(context, media);
+  final externalLinksCard = buildExternalLinksCard(context, media);
+  final relatedMediaCard = buildRelatedMediaCard(context, media);
 
   if (isDesktop) {
     final leftCards = <Widget>[];
@@ -89,7 +101,12 @@ Widget buildMediaStatsSection(
         MapEntry(altTitlesCard, _estimateAltTitlesHeight(media)),
       if (friendsCard != null) MapEntry(friendsCard, _estimateFriendsHeight()),
       if (seasonsCard != null) MapEntry(seasonsCard, _estimateSeasonsHeight()),
+      if (trailerCard != null) MapEntry(trailerCard, 260),
+      if (themesCard != null) MapEntry(themesCard, 220),
       if (extrasCard != null) MapEntry(extrasCard, _estimateExtrasHeight()),
+      if (extensionInfoCard != null) MapEntry(extensionInfoCard, 180),
+      if (externalLinksCard != null) MapEntry(externalLinksCard, 120),
+      if (relatedMediaCard != null) MapEntry(relatedMediaCard, 220),
     ];
 
     for (final item in dynamicPool) {
@@ -135,7 +152,12 @@ Widget buildMediaStatsSection(
     if (altTitlesCard != null) altTitlesCard,
     if (friendsCard != null) friendsCard,
     if (seasonsCard != null) seasonsCard,
+    if (trailerCard != null) trailerCard,
+    if (themesCard != null) themesCard,
     if (extrasCard != null) extrasCard,
+    if (extensionInfoCard != null) extensionInfoCard,
+    if (externalLinksCard != null) externalLinksCard,
+    if (relatedMediaCard != null) relatedMediaCard,
   ];
 
   return Padding(
@@ -151,18 +173,18 @@ String _formatCountry(String? code) {
   if (code == null || code.trim().isEmpty || code == '?') return '';
   switch (code.trim().toUpperCase()) {
     case 'JP':
-      return 'Japan';
+      return uiLabel(Get.context!.l10n, 'Japan');
     case 'KR':
-      return 'South Korea';
+      return uiLabel(Get.context!.l10n, 'South Korea');
     case 'CN':
-      return 'China';
+      return uiLabel(Get.context!.l10n, 'China');
     case 'TW':
-      return 'Taiwan';
+      return uiLabel(Get.context!.l10n, 'Taiwan');
     case 'US':
-      return 'United States';
+      return uiLabel(Get.context!.l10n, 'United States');
     case 'GB':
     case 'UK':
-      return 'United Kingdom';
+      return uiLabel(Get.context!.l10n, 'United Kingdom');
     default:
       return code.trim();
   }
@@ -176,7 +198,8 @@ double _estimateStatsHeight(Media media, MediaDetailsController? controller) {
   final isAnime = media.mediaType == ItemType.anime;
   final yearStr = media.seasonYear?.toString() ?? '';
   final seasonText = [
-    if (media.season.isNotEmpty && media.season != '?') media.season,
+    if (media.season.isNotEmpty && media.season != '?')
+      uiLabel(Get.context!.l10n, media.season),
     if (yearStr.isNotEmpty) yearStr,
   ].join(' ');
   final totalChaptersStr = (media.totalChapters ?? '').isNotEmpty &&
@@ -308,7 +331,7 @@ BoxDecoration _cardDecoration(ColorScheme colors) {
 
 Widget _cardTitle(ColorScheme colors, String text) {
   return AnymeXText(
-    text,
+    uiLabel(Get.context!.l10n, text),
     size: 16,
     variant: TextVariant.bold,
     color: colors.onSurface,
@@ -317,15 +340,15 @@ Widget _cardTitle(ColorScheme colors, String text) {
 
 Widget _chipShell(ColorScheme colors, Widget child, {Color? fill}) {
   return Container(
-    height: 28,
-    padding: const EdgeInsets.symmetric(horizontal: 10),
+    constraints: const BoxConstraints(minHeight: 28),
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
     decoration: BoxDecoration(
       color: fill ?? colors.onSurface.opaque(0.08, iReallyMeanIt: true),
       borderRadius: BorderRadius.circular(14),
     ),
     child: Row(
       mainAxisSize: MainAxisSize.min,
-      children: [child],
+      children: [Flexible(child: child)],
     ),
   );
 }
@@ -394,15 +417,19 @@ Widget buildProgressContainer(
     final behind = (relEp > currentProgress) ? relEp - currentProgress : 0;
     final String statusSubtitle;
     if (currentProgress == 0) {
-      statusSubtitle =
-          'Start ${controller.isAnime ? "watching" : "reading"}: ${controller.isAnime ? "episode" : "chapter"} 1';
+      statusSubtitle = controller.isAnime
+          ? Get.context!.l10n.startWatchingEpisode
+          : Get.context!.l10n.startReadingChapter;
     } else if (totalFromMedia > 0 && currentProgress >= totalFromMedia) {
-      statusSubtitle = 'Completed';
+      statusSubtitle = uiLabel(Get.context!.l10n, 'Completed');
     } else {
-      final unit = controller.isAnime ? 'episode' : 'chapter';
-      final units = controller.isAnime ? 'episodes' : 'chapters';
-      final behindText = behind > 0 ? ' • $behind $units behind' : '';
-      statusSubtitle = 'Next up: $unit $nextNumber$behindText';
+      final behindText = behind > 0
+          ? ' • ${controller.isAnime ? Get.context!.l10n.episodesBehind('$behind') : Get.context!.l10n.chaptersBehind('$behind')}'
+          : '';
+      statusSubtitle = (controller.isAnime
+              ? Get.context!.l10n.nextUpEpisode('$nextNumber')
+              : Get.context!.l10n.nextUpChapter('$nextNumber')) +
+          behindText;
     }
 
     return Container(
@@ -419,7 +446,7 @@ Widget buildProgressContainer(
             children: [
               _cardTitle(
                 colors,
-                controller.isAnime ? 'Watching progress' : 'Reading progress',
+                uiLabel(Get.context!.l10n, controller.isAnime ? 'Watching progress' : 'Reading progress'),
               ),
               AnymeXTextSpans(
                 spans: [
@@ -487,7 +514,7 @@ Widget buildAiringCountdownCard(
                 size: 16,
               ),
               const SizedBox(width: 8),
-              _cardTitle(colors, 'Episode ${airing.episode} Airing in'),
+              _cardTitle(colors, Get.context!.l10n.episodeAiringIn(airing.episode.toString())),
             ],
           ),
           const SizedBox(height: 12),
@@ -560,7 +587,8 @@ Widget buildStatsGrid(BuildContext context, Media media,
   final yearStr = media.seasonYear?.toString() ?? '';
 
   final seasonText = [
-    if (media.season.isNotEmpty && media.season != '?') media.season,
+    if (media.season.isNotEmpty && media.season != '?')
+      uiLabel(Get.context!.l10n, media.season),
     if (yearStr.isNotEmpty) yearStr,
   ].join(' ');
 
@@ -579,14 +607,14 @@ Widget buildStatsGrid(BuildContext context, Media media,
       (scoreDouble > 10 ? scoreDouble / 100.0 : scoreDouble / 10.0)
           .clamp(0.0, 1.0);
   final ratingAdjective = scoreDouble >= 8.5
-      ? 'Masterpiece'
+      ? uiLabel(Get.context!.l10n, 'Masterpiece')
       : (scoreDouble >= 8.0
-          ? 'Excellent'
+          ? uiLabel(Get.context!.l10n, 'Excellent')
           : (scoreDouble >= 7.0
-              ? 'Very Good'
+              ? uiLabel(Get.context!.l10n, 'Very Good')
               : (scoreDouble >= 6.0
-                  ? 'Good'
-                  : (scoreDouble > 0 ? 'Average' : 'Unrated'))));
+                  ? uiLabel(Get.context!.l10n, 'Good')
+                  : (scoreDouble > 0 ? uiLabel(Get.context!.l10n, 'Average') : uiLabel(Get.context!.l10n, 'Unrated')))));
 
   String formatPop(String pop) {
     final clean = pop.replaceAll(RegExp(r'[^0-9]'), '');
@@ -602,22 +630,22 @@ Widget buildStatsGrid(BuildContext context, Media media,
   }
 
   final popFormatted = media.popularity.isNotEmpty && media.popularity != '?'
-      ? '${formatPop(media.popularity)} popularity'
-      : 'Popular';
+      ? Get.context!.l10n.popularityCount(formatPop(media.popularity))
+      : uiLabel(Get.context!.l10n, 'Popular');
 
   final durationVal =
       (isAnime && media.duration.isNotEmpty && media.duration != '?')
           ? media.duration
           : '';
   final formatVal = media.format.isNotEmpty && media.format != '?'
-      ? media.format
+      ? uiLabel(Get.context!.l10n, media.format)
       : (media.type.isNotEmpty && media.type != '?'
           ? media.type
           : media.mediaType.name.toUpperCase());
   final sourceVal = media.sourceMaterial != null &&
           media.sourceMaterial!.isNotEmpty &&
           media.sourceMaterial != '?'
-      ? formatSourceMaterial(media.sourceMaterial)
+      ? uiLabel(Get.context!.l10n, formatSourceMaterial(media.sourceMaterial))
       : '';
 
   final epVal = (isAnime &&
@@ -629,14 +657,14 @@ Widget buildStatsGrid(BuildContext context, Media media,
   final countryVal = _formatCountry(media.countryOfOrigin);
 
   final stats = <MapEntry<String, String>>[
-    if (durationVal.isNotEmpty) MapEntry('DURATION', durationVal),
-    if (seasonText.trim().isNotEmpty) MapEntry('SEASON', seasonText.trim()),
-    if (countryVal.isNotEmpty) MapEntry('ORIGIN', countryVal),
-    if (formatVal.isNotEmpty) MapEntry('FORMAT', formatVal),
-    if (sourceVal.isNotEmpty) MapEntry('SOURCE', sourceVal),
-    if (epVal.isNotEmpty) MapEntry('EPISODES', epVal),
+    if (durationVal.isNotEmpty) MapEntry(uiLabel(Get.context!.l10n, 'DURATION'), durationVal),
+    if (seasonText.trim().isNotEmpty) MapEntry(uiLabel(Get.context!.l10n, 'SEASON'), seasonText.trim()),
+    if (countryVal.isNotEmpty) MapEntry(uiLabel(Get.context!.l10n, 'ORIGIN'), countryVal),
+    if (formatVal.isNotEmpty) MapEntry(uiLabel(Get.context!.l10n, 'FORMAT'), formatVal),
+    if (sourceVal.isNotEmpty) MapEntry(uiLabel(Get.context!.l10n, 'SOURCE'), sourceVal),
+    if (epVal.isNotEmpty) MapEntry(uiLabel(Get.context!.l10n, 'EPISODES'), epVal),
     if (!isAnime && totalChaptersStr.isNotEmpty)
-      MapEntry('CHAPTERS', totalChaptersStr),
+      MapEntry(uiLabel(Get.context!.l10n, 'CHAPTERS'), totalChaptersStr),
   ];
 
   final statRows = <Widget>[];
@@ -705,9 +733,11 @@ Widget buildStatsGrid(BuildContext context, Media media,
     statusDotColor = colors.secondary;
   }
   final statusLabel = media.status.isNotEmpty && media.status != '?'
-      ? (media.status[0].toUpperCase() +
-          media.status.substring(1).toLowerCase())
-      : 'Unknown';
+      ? uiLabel(
+          Get.context!.l10n,
+          media.status[0].toUpperCase() +
+              media.status.substring(1).toLowerCase())
+      : uiLabel(Get.context!.l10n, 'Unknown');
 
   return Container(
     width: double.infinity,
@@ -749,7 +779,7 @@ Widget buildStatsGrid(BuildContext context, Media media,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   AnymeXText(
-                    'SCORE',
+                    context.l10n.detailsScore,
                     size: 9.5,
                     variant: TextVariant.bold,
                     color: colors.onSurface.opaque(0.5, iReallyMeanIt: true),
@@ -792,7 +822,7 @@ Widget buildStatsGrid(BuildContext context, Media media,
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               AnymeXText(
-                'STATUS',
+                context.l10n.detailsStatus,
                 size: 9.5,
                 variant: TextVariant.bold,
                 color: colors.onSurface.opaque(0.5, iReallyMeanIt: true),
@@ -856,15 +886,16 @@ Widget _buildRankingItem(ColorScheme colors, Ranking ranking) {
     rankProgress = 0.25;
   }
 
-  final String typeLabel = isRated ? 'HIGHEST RATED' : 'MOST POPULAR';
+  final String typeLabel =
+      uiLabel(Get.context!.l10n, isRated ? 'HIGHEST RATED' : 'MOST POPULAR');
   final String title = ranking.year != null && ranking.year! > 0
       ? '${ranking.year}'
-      : 'All Time';
+      : uiLabel(Get.context!.l10n, 'All Time');
   final String subtitle = ranking.context != null && ranking.context!.isNotEmpty
       ? ranking.context!
       : (ranking.year != null && ranking.year! > 0
-          ? '#$rank in ${ranking.year}'
-          : '#$rank All Time');
+          ? Get.context!.l10n.rankInYear('$rank', '${ranking.year}')
+          : Get.context!.l10n.rankAllTime('$rank'));
 
   return Container(
     width: double.infinity,
@@ -956,7 +987,7 @@ Widget _buildStatItem(ColorScheme colors, String label, String value) {
       mainAxisSize: MainAxisSize.min,
       children: [
         AnymeXText(
-          label,
+          uiLabel(Get.context!.l10n, label),
           size: 9.5,
           variant: TextVariant.bold,
           color: colors.onSurface.opaque(0.5, iReallyMeanIt: true),
@@ -998,12 +1029,10 @@ Widget buildSynopsisCard(BuildContext context, Media media) {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                AnymeXText(
-                  cleanDesc,
+                TranslatableSynopsis(
+                  text: cleanDesc,
                   size: 13,
                   maxLines: expanded ? 9999 : 5,
-                  overflow: TextOverflow.ellipsis,
-                  isMarquee: false,
                   style: TextStyle(
                     height: 1.55,
                     color: colors.onSurface.opaque(0.85, iReallyMeanIt: true),
@@ -1022,7 +1051,7 @@ Widget buildSynopsisCard(BuildContext context, Media media) {
                         borderRadius: BorderRadius.circular(20),
                       ),
                       child: AnymeXText(
-                        expanded ? 'Show less' : 'Read more',
+                        expanded ? uiLabel(Get.context!.l10n, 'Show less') : uiLabel(Get.context!.l10n, 'Read more'),
                         size: 11.5,
                         variant: TextVariant.bold,
                         color: colors.primary,
@@ -1089,7 +1118,9 @@ Widget buildGenresAndTagsCard(BuildContext context, Media media) {
                         (tag) => buildTagChip(context, tag, media.mediaType)),
                     _moreChip(
                       colors,
-                      expanded ? 'Less' : 'More (${media.tags.length - 10})',
+                      expanded
+                          ? uiLabel(Get.context!.l10n, 'Less')
+                          : Get.context!.l10n.moreCount('${media.tags.length - 10}'),
                       () => isTagsExpanded.value = !expanded,
                     ),
                   ],
@@ -1185,7 +1216,9 @@ Widget? buildStudiosCard(BuildContext context, Media media) {
                       .map((entry) => buildStudioChip(entry.key, entry.value)),
                   _moreChip(
                     colors,
-                    expanded ? 'Less' : 'More (${studios.length - 4})',
+                    expanded
+                        ? uiLabel(Get.context!.l10n, 'Less')
+                        : Get.context!.l10n.moreCount('${studios.length - 4}'),
                     () => isStudiosExpanded.value = !expanded,
                   ),
                 ],
@@ -1201,17 +1234,17 @@ Widget? buildAlternativeTitles(BuildContext context, Media media) {
   final colors = context.colors;
   final titles = [
     if (media.romajiTitle.isNotEmpty && media.romajiTitle != '?')
-      MapEntry('Romaji', media.romajiTitle),
+      MapEntry(uiLabel(Get.context!.l10n, 'Romaji'), media.romajiTitle),
     if (media.englishTitle != null &&
         media.englishTitle!.isNotEmpty &&
         media.englishTitle != '?')
-      MapEntry('English', media.englishTitle!)
+      MapEntry(uiLabel(Get.context!.l10n, 'English'), media.englishTitle!)
     else if (media.title.isNotEmpty && media.title != media.romajiTitle)
-      MapEntry('English', media.title),
+      MapEntry(uiLabel(Get.context!.l10n, 'English'), media.title),
     if (media.nativeTitle != null &&
         media.nativeTitle!.isNotEmpty &&
         media.nativeTitle != '?')
-      MapEntry('Native', media.nativeTitle!),
+      MapEntry(uiLabel(Get.context!.l10n, 'Native'), media.nativeTitle!),
   ];
 
   final hasSynonyms = media.synonyms.isNotEmpty;
@@ -1272,7 +1305,7 @@ Widget? buildAlternativeTitles(BuildContext context, Media media) {
                 SizedBox(
                   width: 76,
                   child: AnymeXText(
-                    'Synonyms',
+                    context.l10n.synonyms,
                     size: 11.5,
                     color: colors.onSurface.opaque(0.5, iReallyMeanIt: true),
                   ),
@@ -1299,8 +1332,8 @@ Widget? buildAlternativeTitles(BuildContext context, Media media) {
                                 _moreChip(
                                   colors,
                                   expanded
-                                      ? 'Less'
-                                      : 'More (${media.synonyms.length - 5})',
+                                      ? uiLabel(Get.context!.l10n, 'Less')
+                                      : Get.context!.l10n.moreCount('${media.synonyms.length - 5}'),
                                   () => isSynonymsExpanded.value = !expanded,
                                 ),
                               ],
@@ -1341,7 +1374,7 @@ Widget buildThemesSection(
   return Obx(() {
     if (controller.isThemesLoading.value) {
       return _buildSection(
-        'Openings & Endings',
+        uiLabel(Get.context!.l10n, 'Openings & Endings'),
         [
           Center(
             child: Padding(
@@ -1433,6 +1466,25 @@ Widget buildThemesSection(
                           overflow: TextOverflow.ellipsis,
                         ),
                       ],
+                      if (theme.episodes != null &&
+                              theme.episodes!.isNotEmpty ||
+                          theme.isCreditless ||
+                          theme.resolution != null) ...[
+                        const SizedBox(height: 2),
+                        AnymeXText(
+                          [
+                            if (theme.episodes != null &&
+                                theme.episodes!.isNotEmpty)
+                              'Ep ${theme.episodes}',
+                            if (theme.isCreditless) 'NC',
+                            if (theme.resolution != null) '${theme.resolution}p',
+                          ].join(' • '),
+                          size: 10.5,
+                          color: colors.onSurfaceVariant.withValues(alpha: 0.75),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -1448,6 +1500,36 @@ Widget buildThemesSection(
       );
     }
 
+    Widget buildShowMoreButton({
+      required bool expanded,
+      required int hiddenCount,
+      required Color accentColor,
+      required VoidCallback onTap,
+    }) {
+      return Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          onPressed: onTap,
+          style: TextButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            minimumSize: Size.zero,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+          icon: Icon(
+            expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+            size: 18,
+            color: accentColor,
+          ),
+          label: AnymeXText(
+            expanded ? 'Show less' : 'Show more ($hiddenCount)',
+            size: 12,
+            variant: TextVariant.semiBold,
+            color: accentColor,
+          ),
+        ),
+      );
+    }
+
     final List<Widget> items = [];
 
     if (ops.isNotEmpty) {
@@ -1455,16 +1537,29 @@ Widget buildThemesSection(
         Padding(
           padding: const EdgeInsets.only(bottom: 4, top: 2),
           child: AnymeXText(
-            'Openings',
+            context.l10n.openings,
             size: 12.5,
             variant: TextVariant.bold,
             color: colors.primary,
           ),
         ),
       );
-      for (final op in ops) {
+      final showAllOps = controller.showAllOpenings.value;
+      final visibleOps =
+          (!showAllOps && ops.length > 2) ? ops.take(2).toList() : ops;
+      for (final op in visibleOps) {
         final globalIndex = themes.indexOf(op);
         items.add(buildThemeTile(op, globalIndex));
+      }
+      if (ops.length > 2) {
+        items.add(
+          buildShowMoreButton(
+            expanded: showAllOps,
+            hiddenCount: ops.length - 2,
+            accentColor: colors.primary,
+            onTap: () => controller.showAllOpenings.toggle(),
+          ),
+        );
       }
     }
 
@@ -1474,16 +1569,29 @@ Widget buildThemesSection(
         Padding(
           padding: const EdgeInsets.only(bottom: 4, top: 4),
           child: AnymeXText(
-            'Endings',
+            context.l10n.endings,
             size: 12.5,
             variant: TextVariant.bold,
             color: colors.secondary,
           ),
         ),
       );
-      for (final ed in eds) {
+      final showAllEds = controller.showAllEndings.value;
+      final visibleEds =
+          (!showAllEds && eds.length > 2) ? eds.take(2).toList() : eds;
+      for (final ed in visibleEds) {
         final globalIndex = themes.indexOf(ed);
         items.add(buildThemeTile(ed, globalIndex));
+      }
+      if (eds.length > 2) {
+        items.add(
+          buildShowMoreButton(
+            expanded: showAllEds,
+            hiddenCount: eds.length - 2,
+            accentColor: colors.secondary,
+            onTap: () => controller.showAllEndings.toggle(),
+          ),
+        );
       }
     }
 
@@ -1497,7 +1605,7 @@ Widget buildThemesSection(
       }
     }
 
-    return _buildSection('Openings & Endings', items, colors);
+    return _buildSection(uiLabel(Get.context!.l10n, 'Openings & Endings'), items, colors);
   });
 }
 
@@ -1538,14 +1646,19 @@ Widget? buildSeasonsSection(BuildContext context, Media mediaData) {
         relation.cover.isNotEmpty ? relation.cover : relation.poster;
     final fallbackUrl =
         relation.poster.isNotEmpty ? relation.poster : relation.cover;
-    print('imageUrl=$imageUrl');
     final rawLabel = relation.relationType.toString();
     final label = rawLabel.isEmpty
         ? rawLabel
-        : '${rawLabel[0]}${rawLabel.substring(1).toLowerCase()}';
+        : uiLabel(
+            Get.context!.l10n,
+            '${rawLabel[0]}${rawLabel.substring(1).toLowerCase()}');
     final hint = isPrequel
-        ? (isMangaRelation ? 'Read before' : 'Watch before')
-        : (isMangaRelation ? 'Read next' : 'Up next');
+        ? (isMangaRelation
+            ? uiLabel(Get.context!.l10n, 'Read before')
+            : uiLabel(Get.context!.l10n, 'Watch before'))
+        : (isMangaRelation
+            ? uiLabel(Get.context!.l10n, 'Read next')
+            : uiLabel(Get.context!.l10n, 'Up next'));
 
     return GestureDetector(
       onTap: () {
@@ -1616,7 +1729,7 @@ Widget? buildSeasonsSection(BuildContext context, Media mediaData) {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       AnymeXText(
-                        label,
+                        uiLabel(Get.context!.l10n, label),
                         size: 13,
                         variant: TextVariant.semiBold,
                         color: Colors.white,
@@ -1793,7 +1906,19 @@ Widget? buildSeasonsSection(BuildContext context, Media mediaData) {
     );
   }
 
-  return _buildSection('Seasons', [cards], colors);
+  return _buildSection(uiLabel(Get.context!.l10n, 'Seasons'), [cards], colors);
+}
+
+Widget buildTrailerSection(BuildContext context, Media mediaData) {
+  final trailer = mediaData.trailer;
+  if (trailer == null || !trailer.isYoutube) {
+    return const SizedBox.shrink();
+  }
+  return _buildSection(
+    'Trailer',
+    [TrailerEmbedPlayer(trailer: trailer)],
+    context.colors,
+  );
 }
 
 Widget buildExtrasSection(
@@ -1801,30 +1926,12 @@ Widget buildExtrasSection(
   final isAnime = mediaData.mediaType == ItemType.anime;
 
   return _buildSection(
-      "Extras",
+      uiLabel(Get.context!.l10n, 'Extras'),
       [
         AnymeXSectionBuilder(
           margin: EdgeInsets.zero,
           children: [
             if (isAnime) ...[
-              AnymeXTile(
-                icon: Icons.music_note_rounded,
-                title: context.l10n.openingsEndings,
-                subtitle: context.l10n.viewOpeningAndEndingThemes,
-                onTap: () {
-                  if (controller.animeThemes.isNotEmpty) {
-                    AnimeThemePlayerDialog.show(
-                      context,
-                      themes: controller.animeThemes.toList(),
-                      initialIndex: 0,
-                      animeDetails: mediaData,
-                    );
-                  } else {
-                    navigate(
-                        () => AnimeThemePlayerPage(animeDetails: mediaData));
-                  }
-                },
-              ),
               AnymeXTile(
                 icon: Icons.playlist_play_rounded,
                 title: context.l10n.watchOrder,
@@ -1876,12 +1983,13 @@ Widget buildExtrasSection(
                       !snapshot.data!.hasAdaptation) {
                     return const SizedBox.shrink();
                   }
-                  final start = snapshot.data!.animeStart ?? 'Unknown';
-                  final end = snapshot.data!.animeEnd ?? 'Unknown';
+                  final start = snapshot.data!.animeStart ?? uiLabel(Get.context!.l10n, 'Unknown');
+                  final end = snapshot.data!.animeEnd ?? uiLabel(Get.context!.l10n, 'Unknown');
                   return AnymeXTile(
                     icon: Icons.tv_rounded,
                     title: context.l10n.animeAdaptation,
-                    subtitle: "Adapted from Chapter $start to $end",
+                    subtitle: context.l10n
+                        .adaptedFromChapterTo(start.toString(), end.toString()),
                     onTap: () {},
                     showChevron: false,
                   );
@@ -1901,11 +2009,12 @@ Widget buildExtrasSection(
                           .toString()
                           .split(' ')
                           .first
-                      : 'Unknown';
+                      : uiLabel(Get.context!.l10n, 'Unknown');
                   return AnymeXTile(
                     icon: Icons.calendar_month_rounded,
                     title: context.l10n.nextReleasePrediction,
-                    subtitle: "$nextCh predicted on $releaseDate",
+                    subtitle: context.l10n
+                        .predictedOn(nextCh.toString(), releaseDate.toString()),
                     onTap: () {},
                     showChevron: false,
                   );
@@ -2013,6 +2122,248 @@ Widget buildTagChip(BuildContext context, MediaTag tag, ItemType type) {
           ],
         ),
       ),
+    ),
+  );
+}
+
+Widget? buildExtensionExtraInfoCard(BuildContext context, Media media) {
+  final rows = <MapEntry<String, String>>[];
+  if (media.language != null && media.language!.trim().isNotEmpty) {
+    rows.add(MapEntry('Language', media.language!.trim().toUpperCase()));
+  }
+  if (media.originalLanguage != null &&
+      media.originalLanguage!.trim().isNotEmpty) {
+    rows.add(MapEntry(
+      'Original Language',
+      media.originalLanguage!.trim().toUpperCase(),
+    ));
+  }
+  if (media.contentRating != null && media.contentRating!.trim().isNotEmpty) {
+    final raw = media.contentRating!.trim();
+    rows.add(MapEntry(
+      'Content Rating',
+      raw[0].toUpperCase() + raw.substring(1),
+    ));
+  }
+  if (media.sourceStats != null && media.sourceStats!.isNotEmpty) {
+    media.sourceStats!.forEach((key, value) {
+      if (value != null && key.trim().isNotEmpty) {
+        final label = key.trim();
+        rows.add(MapEntry(
+          label[0].toUpperCase() + label.substring(1),
+          value.toString(),
+        ));
+      }
+    });
+  }
+  if (media.extraInfo != null && media.extraInfo!.isNotEmpty) {
+    for (final entry in media.extraInfo!) {
+      final label = entry['label']?.toString().trim() ??
+          entry['name']?.toString().trim() ??
+          entry['key']?.toString().trim() ??
+          '';
+      final value = entry['value']?.toString().trim() ??
+          entry['text']?.toString().trim() ??
+          '';
+      if (label.isNotEmpty && value.isNotEmpty) {
+        rows.add(MapEntry(label, value));
+      }
+    }
+  }
+  if (rows.isEmpty) return null;
+
+  final colors = context.colors;
+  return Container(
+    width: double.infinity,
+    padding: const EdgeInsets.all(14),
+    decoration: BoxDecoration(
+      color: colors.surfaceContainer.opaque(0.45, iReallyMeanIt: true),
+      borderRadius: BorderRadius.circular(16),
+      border: Border.all(
+        color: colors.outlineVariant.opaque(0.2, iReallyMeanIt: true),
+      ),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const AnymeXText(
+          'Source Info',
+          size: 14,
+          variant: TextVariant.bold,
+        ),
+        const SizedBox(height: 10),
+        ...rows.map(
+          (row) => Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: 120,
+                  child: AnymeXText(
+                    row.key,
+                    size: 12,
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+                Expanded(
+                  child: AnymeXText(
+                    row.value,
+                    size: 12,
+                    variant: TextVariant.semiBold,
+                    color: colors.onSurface,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+Widget? buildExternalLinksCard(BuildContext context, Media media) {
+  final links = media.externalLinks;
+  if (links == null || links.isEmpty) return null;
+  final colors = context.colors;
+  return Container(
+    width: double.infinity,
+    padding: const EdgeInsets.all(14),
+    decoration: BoxDecoration(
+      color: colors.surfaceContainer.opaque(0.45, iReallyMeanIt: true),
+      borderRadius: BorderRadius.circular(16),
+      border: Border.all(
+        color: colors.outlineVariant.opaque(0.2, iReallyMeanIt: true),
+      ),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const AnymeXText(
+          'Links',
+          size: 14,
+          variant: TextVariant.bold,
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: links.map((link) {
+            return InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: () {
+                final uri = Uri.tryParse(link.url);
+                if (uri != null) {
+                  launchUrl(uri, mode: LaunchMode.externalApplication);
+                }
+              },
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: colors.surfaceContainerHighest
+                      .opaque(0.55, iReallyMeanIt: true),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.open_in_new_rounded,
+                      size: 13,
+                      color: colors.primary,
+                    ),
+                    const SizedBox(width: 6),
+                    AnymeXText(
+                      link.site,
+                      size: 12,
+                      variant: TextVariant.semiBold,
+                      color: colors.onSurface,
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }).toList(),
+        ),
+      ],
+    ),
+  );
+}
+
+Widget? buildRelatedMediaCard(BuildContext context, Media media) {
+  final related = media.relatedMedia;
+  if (related == null || related.isEmpty) return null;
+  final colors = context.colors;
+  return Container(
+    width: double.infinity,
+    padding: const EdgeInsets.all(14),
+    decoration: BoxDecoration(
+      color: colors.surfaceContainer.opaque(0.45, iReallyMeanIt: true),
+      borderRadius: BorderRadius.circular(16),
+      border: Border.all(
+        color: colors.outlineVariant.opaque(0.2, iReallyMeanIt: true),
+      ),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const AnymeXText(
+          'Related',
+          size: 14,
+          variant: TextVariant.bold,
+        ),
+        const SizedBox(height: 10),
+        SizedBox(
+          height: 175,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: related.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 10),
+            itemBuilder: (context, index) {
+              final item = related[index];
+              return GestureDetector(
+                onTap: () {
+                  navigate(
+                    () => MediaDetailsPage(
+                      media: item,
+                      tag: '${item.id}-related-$index',
+                    ),
+                  );
+                },
+                child: SizedBox(
+                  width: 100,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: AnymeXImage(
+                          imageUrl: item.poster,
+                          width: 100,
+                          height: 136,
+                          radius: 10,
+                          fit: BoxFit.cover,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      AnymeXText(
+                        item.displayTitle,
+                        size: 11,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        variant: TextVariant.semiBold,
+                        color: colors.onSurface,
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
     ),
   );
 }

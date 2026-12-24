@@ -22,6 +22,8 @@ import 'package:anymex_extension_runtime_bridge/anymex_extension_runtime_bridge.
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:iconsax/iconsax.dart';
+import 'package:anymex/l10n/ui_labels.dart';
+import 'package:anymex/l10n/l10n_extension.dart';
 
 class ReusableCarousel extends StatefulWidget {
   final List<dynamic> data;
@@ -61,8 +63,10 @@ class _ReusableCarouselState extends State<ReusableCarousel> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _buildHeaderTitle(),
-          const SizedBox(height: 10),
+          if (widget.title.trim().isNotEmpty) ...[
+            _buildHeaderTitle(),
+            const SizedBox(height: 10),
+          ],
           widget.isLoading
               ? const Center(child: AnymeXProgressIndicator())
               : _buildCarouselList(),
@@ -77,7 +81,7 @@ class _ReusableCarouselState extends State<ReusableCarousel> {
   Widget _buildHeaderTitle() {
     return Padding(
       padding: const EdgeInsets.only(left: 20.0, bottom: 2.0),
-      child: AnymeXText(widget.title,
+      child: AnymeXText(uiLabel(context.l10n, widget.title),
         variant: TextVariant.semiBold,
         size: 17,
         color: context.colors.primary,
@@ -104,8 +108,8 @@ class _ReusableCarouselState extends State<ReusableCarousel> {
                   : Icons.movie_filter_rounded),
               const SizedBox(height: 10, width: double.infinity),
               AnymeXText(widget.type != ItemType.anime
-                    ? "For real, why aren't you reading yet? 📚"
-                    : "Lowkey time for a binge sesh 🎬",
+                    ? context.l10n.whyArentYouReadingYet
+                    : context.l10n.timeForBingeSesh,
                 variant: TextVariant.semiBold,
               ),
             ],

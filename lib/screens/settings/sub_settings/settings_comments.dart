@@ -1,7 +1,8 @@
+import 'package:anymex/controllers/services/community_service.dart';
 import 'package:anymex/l10n/l10n_extension.dart';
 import 'package:anymex/database/data_keys/keys.dart';
 import 'package:anymex/screens/anime/widgets/comments/widgets/leaderboard_sheet.dart';
-import 'package:anymex/screens/profile/widgets/decoration_closet_sheet.dart';
+import 'package:anymex/screens/profile/widgets/closet_page.dart';
 import 'package:anymex/screens/settings/sub_settings/settings_moderation.dart';
 import 'package:anymex/services/commentum_service.dart';
 import 'package:anymex/utils/function.dart';
@@ -15,6 +16,7 @@ import 'package:anymex/widgets/common/anymex_scaffold.dart';
 import 'package:anymex/widgets/non_widgets/snackbar.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:anymex/l10n/ui_labels.dart';
 
 class SettingsComments extends StatefulWidget {
   const SettingsComments({super.key});
@@ -76,7 +78,7 @@ class _SettingsCommentsState extends State<SettingsComments> {
   Widget build(BuildContext context) {
     return AnymeXScaffold(
       showHeader: true,
-      headerTitle: 'Community & Comments',
+      headerTitle: context.l10n.communityComments,
       body: Builder(
         builder: (ctx) => SingleChildScrollView(
           padding: EdgeInsets.fromLTRB(
@@ -89,24 +91,128 @@ class _SettingsCommentsState extends State<SettingsComments> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               AnymeXSectionBuilder(
-                title: 'Closet & Community',
+                title: context.l10n.closetCommunity,
                 children: [
                   AnymeXTile(
                     icon: Icons.checkroom_rounded,
-                    title: 'Open Closet',
+                    title: context.l10n.openCloset,
                     subtitle:
-                        'Avatar decorations, nameplates, banners & profile effects',
-                    onTap: () => DecorationClosetSheet.show(context),
+                        context.l10n.avatarDecorationsNameplatesBannersProfileEffects,
+                    onTap: () => ClosetPage.push(context),
                   ),
                   AnymeXTile(
                     icon: Icons.emoji_events_rounded,
-                    title: 'Leaderboard',
+                    title: context.l10n.leaderboard,
                     subtitle:
-                        'View user rankings, top contributors & reputation',
+                        context.l10n.viewUserRankingsTopContributorsReputation,
                     onTap: () => LeaderboardSheet.show(context),
                   ),
                 ],
               ),
+              const SizedBox(height: 16),
+              Obx(() {
+                final svc = Get.find<CommunityService>();
+                return AnymeXSectionBuilder(
+                  title: context.l10n.communityRecommendations,
+                  children: [
+                    AnymeXTile.toggle(
+                      icon: Icons.people_rounded,
+                      title: context.l10n.showCommunityRecommendations,
+                      subtitle: context.l10n.displayAnimeMangaMoviesAndShows,
+                      value: svc.communityEnabled.value,
+                      onChanged: (e) {
+                        General.showCommunityRecommendations.set(e);
+                        svc.communityEnabled.value = e;
+                      },
+                    ),
+                    AnymeXTile.toggle(
+                      icon: Icons.no_adult_content_rounded,
+                      title: context.l10n.hideNsfwRecommendations,
+                      subtitle: context.l10n.filterOutAdultNsfwEntriesFrom,
+                      value: svc.hideNsfw.value,
+                      onChanged: (v) {
+                        svc.hideNsfw.value = v;
+                        General.hideNsfwRecommendations.set(v);
+                      },
+                    ),
+                    AnymeXTile.toggle(
+                      icon: Icons.filter_list_rounded,
+                      title: context.l10n.hideByListStatus,
+                      subtitle:
+                          context.l10n.filterOutEntriesAlreadyInYourList,
+                      value: svc.filterByListEnabled.value,
+                      onChanged: (v) {
+                        svc.filterByListEnabled.value = v;
+                        General.filterByListEnabled.set(v);
+                      },
+                    ),
+                    if (svc.filterByListEnabled.value) ...[
+                      AnymeXTile.toggle(
+                        icon: Icons.check_circle_outline_rounded,
+                        title: context.l10n.hideCompleted,
+                        subtitle: context.l10n.hideEntriesThatAreMarkedAs,
+                        value: svc.filterCompleted.value,
+                        onChanged: (v) {
+                          svc.filterCompleted.value = v;
+                          General.filterCompleted.set(v);
+                        },
+                      ),
+                      AnymeXTile.toggle(
+                        icon: Icons.remove_red_eye_outlined,
+                        title: context.l10n.hideWatchingReading,
+                        subtitle:
+                            context.l10n.hideEntriesThatYouAreCurrently,
+                        value: svc.filterWatching.value,
+                        onChanged: (v) {
+                          svc.filterWatching.value = v;
+                          General.filterWatching.set(v);
+                        },
+                      ),
+                      AnymeXTile.toggle(
+                        icon: Icons.cancel_outlined,
+                        title: context.l10n.hideDropped,
+                        subtitle: context.l10n.hideEntriesThatYouHaveDropped,
+                        value: svc.filterDropped.value,
+                        onChanged: (v) {
+                          svc.filterDropped.value = v;
+                          General.filterDropped.set(v);
+                        },
+                      ),
+                      AnymeXTile.toggle(
+                        icon: Icons.event_note_outlined,
+                        title: context.l10n.hidePlanning,
+                        subtitle: context.l10n.hideEntriesThatAreInYour,
+                        value: svc.filterPlanning.value,
+                        onChanged: (v) {
+                          svc.filterPlanning.value = v;
+                          General.filterPlanning.set(v);
+                        },
+                      ),
+                      AnymeXTile.toggle(
+                        icon: Icons.pause_circle_outline_rounded,
+                        title: context.l10n.hideOnHoldPaused,
+                        subtitle: context.l10n.hideEntriesThatYouHavePut,
+                        value: svc.filterPaused.value,
+                        onChanged: (v) {
+                          svc.filterPaused.value = v;
+                          General.filterPaused.set(v);
+                        },
+                      ),
+                      AnymeXTile.toggle(
+                        icon: Icons.replay_rounded,
+                        title: context.l10n.hideRewatching,
+                        subtitle:
+                            context.l10n.hideEntriesThatYouAreRewatching,
+                        value: svc.filterRepeating.value,
+                        onChanged: (v) {
+                          svc.filterRepeating.value = v;
+                          General.filterRepeating.set(v);
+                        },
+                      ),
+                    ],
+                  ],
+                );
+              }),
               const SizedBox(height: 16),
               Obx(() {
                 final commentum = Get.isRegistered<CommentumService>()
@@ -256,31 +362,31 @@ class _SettingsCommentsState extends State<SettingsComments> {
               }),
               const SizedBox(height: 16),
               AnymeXSectionBuilder(
-                title: 'Help & Information',
+                title: context.l10n.helpInformation,
                 children: [
                   AnymeXTile(
                     icon: Icons.info_outline_rounded,
-                    title: 'About Commentum v2',
+                    title: context.l10n.aboutCommentumV2,
                     subtitle:
-                        'Powered by Commentum v2 - Advanced comment system with moderation',
+                        context.l10n.poweredByCommentumV2AdvancedComment,
                     onTap: _showAboutDialog,
                   ),
                   AnymeXTile(
                     icon: Icons.code_rounded,
-                    title: 'Markdown Guide',
-                    subtitle: 'Learn how to format your comments',
+                    title: context.l10n.markdownGuide,
+                    subtitle: context.l10n.learnHowToFormatYourComments,
                     onTap: _showMarkdownGuide,
                   ),
                   AnymeXTile(
                     icon: Icons.help_outline_rounded,
-                    title: 'Help & Support',
-                    subtitle: 'Get help with the comment system',
+                    title: context.l10n.helpSupport,
+                    subtitle: context.l10n.getHelpWithTheCommentSystem,
                     onTap: _showHelpDialog,
                   ),
                   AnymeXTile(
                     icon: Icons.privacy_tip_outlined,
-                    title: 'Privacy & Safety',
-                    subtitle: 'Privacy settings and safety features',
+                    title: context.l10n.privacySafety,
+                    subtitle: context.l10n.privacySettingsAndSafetyFeatures,
                     onTap: _showPrivacyDialog,
                   ),
                 ],

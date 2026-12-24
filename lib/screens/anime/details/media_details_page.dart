@@ -1,7 +1,5 @@
 import 'package:anymex/l10n/l10n_extension.dart';
-import 'dart:io';
 import 'dart:ui';
-import 'package:anymex/widgets/anymex_widgets/anymex_titlebar.dart';
 import 'package:anymex/database/isar_models/episode.dart';
 import 'package:anymex/utils/media_share.dart';
 import 'package:anymex/models/Media/media.dart';
@@ -29,11 +27,13 @@ import 'package:anymex/screens/novel/reader/novel_reader.dart';
 import 'package:anymex/screens/manga/widgets/track_dialog.dart';
 import 'package:anymex/services/cast/widgets/playlist_cast_dialog.dart';
 import 'package:anymex/database/data_keys/keys.dart';
+import 'package:anymex/services/local_library/local_library_paths.dart';
 import 'package:anymex/utils/color_extractor.dart';
 import 'package:anymex/controllers/track/track_binding_controller.dart';
 import 'package:anymex/controllers/service_handler/service_handler.dart';
 import 'package:anymex/controllers/settings/settings.dart';
 import 'package:anymex/widgets/anime/media_header.dart';
+import 'package:anymex/widgets/anymex_widgets/anymex_titlebar.dart';
 import 'package:anymex/widgets/common/anymex_scaffold.dart';
 import 'package:anymex/widgets/common/baked_blur_image.dart';
 import 'package:anymex/widgets/common/reusable_carousel.dart';
@@ -49,24 +49,26 @@ import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:anymex/controllers/settings/methods.dart';
 import 'package:anymex/widgets/anymex_widgets/anymex_linear_indicator.dart';
-import 'package:anymex/widgets/animation/widget_animations.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:anymex/widgets/common/sliver_slide_fade_transition.dart';
+import 'package:anymex/l10n/ui_labels.dart';
 
 class MediaDetailsPage extends StatefulWidget {
   final Media media;
   final String tag;
   final Source? source;
-  final int initialTabIndex;
+  final int? initialTabIndex;
   final String? scrollToCommentId;
+  final bool isLibraryEntry;
 
   const MediaDetailsPage({
     super.key,
     required this.media,
     required this.tag,
     this.source,
-    this.initialTabIndex = 0,
+    this.initialTabIndex,
     this.scrollToCommentId,
+    this.isLibraryEntry = false,
   });
 
   @override
@@ -85,6 +87,8 @@ class _MediaDetailsPageState extends State<MediaDetailsPage>
   late final Animation<double> _tabOpacityAnimation;
   double _dragDistanceX = 0.0;
   int _lastTrackpadScrollTime = 0;
+  final ScrollController _scrollController = ScrollController();
+  final ValueNotifier<bool> _showScrolledTitle = ValueNotifier(false);
 
   static final Map<String, ColorScheme> _posterSchemeCache = {};
   static ColorScheme? _getPosterScheme(Color? seed, Brightness brightness) {
@@ -104,7 +108,9 @@ class _MediaDetailsPageState extends State<MediaDetailsPage>
     }
     final preloaded = CommentPreloader.to.getPreloadedController(tag);
     if (preloaded != null) {
-      preloaded.updateProgress(controller.mediaProgress.value);
+      if (preloaded.initialProgress != controller.mediaProgress.value) {
+        preloaded.updateProgress(controller.mediaProgress.value);
+      }
       return preloaded;
     }
     return Get.put(
@@ -170,6 +176,7 @@ class _MediaDetailsPageState extends State<MediaDetailsPage>
   @override
   void initState() {
     super.initState();
+    _scrollController.addListener(_onScroll);
     _tabTransitionController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 320),
@@ -187,14 +194,21 @@ class _MediaDetailsPageState extends State<MediaDetailsPage>
     _tabPositionAnimation = _slideOffsetTween.animate(curve);
 
     final usePoster = settingsController.usePosterForBlur;
-    _posterColor = (usePoster && widget.media.color.isNotEmpty
-            ? widget.media.color
-            : '')
-        .obs;
+    _posterColor =
+        (usePoster && widget.media.color.isNotEmpty ? widget.media.color : '')
+            .obs;
     _resolveDynamicColor(widget.media, allowExtract: false);
-    final initialPage = widget.scrollToCommentId != null
-        ? 2
-        : widget.initialTabIndex;
+    final tabs = _visibleTabs;
+    int initialPage;
+    if (widget.scrollToCommentId != null) {
+      final commentIdx = tabs.indexOf('comments');
+      initialPage = commentIdx >= 0 ? commentIdx : 0;
+    } else if (widget.initialTabIndex != null) {
+      initialPage = widget.initialTabIndex!.clamp(0, tabs.length - 1);
+    } else {
+      final defIdx = tabs.indexOf(settingsController.defaultDetailsTab);
+      initialPage = defIdx >= 0 ? defIdx : 0;
+    }
     _visitedTabs = {initialPage};
     controller = Get.put(
       MediaDetailsController(
@@ -202,6 +216,7 @@ class _MediaDetailsPageState extends State<MediaDetailsPage>
         tag: widget.tag,
         initialSource: widget.source,
         initialTabIndex: initialPage,
+        isLibraryEntry: widget.isLibraryEntry,
       ),
       tag: widget.tag,
     );
@@ -211,9 +226,6 @@ class _MediaDetailsPageState extends State<MediaDetailsPage>
       }
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (Platform.isWindows && mounted) {
-        AnymeXTitleBar.isTransparent.value = true;
-      }
       final route = ModalRoute.of(context);
       if (route != null && route.animation != null) {
         if (route.animation!.isCompleted) {
@@ -236,8 +248,20 @@ class _MediaDetailsPageState extends State<MediaDetailsPage>
     });
   }
 
+  void _onScroll() {
+    if (!_scrollController.hasClients) return;
+    final threshold = MediaQuery.sizeOf(context).width > 700 ? 250.0 : 210.0;
+    final shouldShow = _scrollController.offset > threshold;
+    if (_showScrolledTitle.value != shouldShow) {
+      _showScrolledTitle.value = shouldShow;
+    }
+  }
+
   @override
   void dispose() {
+    _scrollController.removeListener(_onScroll);
+    _scrollController.dispose();
+    _showScrolledTitle.dispose();
     _tabTransitionController.dispose();
     _mediaColorWorker?.dispose();
     Get.delete<MediaDetailsController>(tag: widget.tag);
@@ -247,12 +271,27 @@ class _MediaDetailsPageState extends State<MediaDetailsPage>
             tag: widget.media.uniqueId)) {
       Get.delete<CommentSectionController>(tag: widget.media.uniqueId);
     }
-    if (Platform.isWindows) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        AnymeXTitleBar.isTransparent.value = false;
-      });
-    }
     super.dispose();
+  }
+
+  List<String> get _visibleTabs {
+    final enabled = List<String>.from(settingsController.enabledDetailsTabs);
+    if (widget.scrollToCommentId != null && !enabled.contains('comments')) {
+      enabled.add('comments');
+    }
+    return enabled.isEmpty ? ['overview'] : enabled;
+  }
+
+  Widget _buildTabSliverById(String id, BuildContext context) {
+    switch (id) {
+      case 'content':
+        return _buildContentTab(context);
+      case 'comments':
+        return _buildCommentsTab(context);
+      case 'overview':
+      default:
+        return _buildOverviewTab(context);
+    }
   }
 
   void _onTabSelected(int index) {
@@ -266,7 +305,7 @@ class _MediaDetailsPageState extends State<MediaDetailsPage>
 
   void _nextTab() {
     final current = controller.selectedPage.value;
-    if (current < 2) {
+    if (current < _visibleTabs.length - 1) {
       _onTabSelected(current + 1);
     }
   }
@@ -389,6 +428,7 @@ class _MediaDetailsPageState extends State<MediaDetailsPage>
                       _dragDistanceX = 0.0;
                     },
                     child: CustomScrollView(
+                      controller: _scrollController,
                       physics: const AlwaysScrollableScrollPhysics(
                         parent: BouncingScrollPhysics(),
                       ),
@@ -401,7 +441,9 @@ class _MediaDetailsPageState extends State<MediaDetailsPage>
                                 userStatus: controller.mediaStatus.value,
                                 userProgress:
                                     '${controller.mediaProgress.value}',
-                                extendBehindTitleBar: Platform.isWindows,
+                                extendBehindTitleBar:
+                                    AnymeXTitleBar.isSupported,
+                                showTopControls: false,
                                 onCastDlna: controller.isAnime &&
                                         controller.episodeList.isNotEmpty &&
                                         controller.media.value != null
@@ -430,38 +472,24 @@ class _MediaDetailsPageState extends State<MediaDetailsPage>
                               )),
                         ),
                         Obx(() {
-                          final selected = controller.selectedPage.value;
+                          final tabs = _visibleTabs;
+                          final selected = controller.selectedPage.value
+                              .clamp(0, tabs.length - 1);
                           return SliverSlideFadeTransition(
                             opacity: _tabOpacityAnimation,
                             position: _tabPositionAnimation,
                             sliver: SliverMainAxisGroup(
                               slivers: [
-                                _visitedTabs.contains(0)
-                                    ? SliverVisibility(
-                                        visible: selected == 0,
-                                        maintainState: true,
-                                        sliver:
-                                            _buildOverviewTab(themedContext),
-                                      )
-                                    : const SliverToBoxAdapter(
-                                        child: SizedBox.shrink()),
-                                _visitedTabs.contains(1)
-                                    ? SliverVisibility(
-                                        visible: selected == 1,
-                                        maintainState: true,
-                                        sliver: _buildContentTab(themedContext),
-                                      )
-                                    : const SliverToBoxAdapter(
-                                        child: SizedBox.shrink()),
-                                _visitedTabs.contains(2)
-                                    ? SliverVisibility(
-                                        visible: selected == 2,
-                                        maintainState: true,
-                                        sliver:
-                                            _buildCommentsTab(themedContext),
-                                      )
-                                    : const SliverToBoxAdapter(
-                                        child: SizedBox.shrink()),
+                                for (int i = 0; i < tabs.length; i++)
+                                  _visitedTabs.contains(i)
+                                      ? SliverVisibility(
+                                          visible: selected == i,
+                                          maintainState: true,
+                                          sliver: _buildTabSliverById(
+                                              tabs[i], themedContext),
+                                        )
+                                      : const SliverToBoxAdapter(
+                                          child: SizedBox.shrink()),
                               ],
                             ),
                           );
@@ -474,13 +502,53 @@ class _MediaDetailsPageState extends State<MediaDetailsPage>
             );
 
             Widget buildBlurredImage({double? height}) {
+              final immediateBlur =
+                  UISettingsKeys.immediateBlur.get<bool>(false);
               Widget child;
-              if (blurSourceUrl.isEmpty || _isRouteAnimating) {
+              if (blurSourceUrl.isEmpty ||
+                  (!immediateBlur && _isRouteAnimating)) {
                 child = Container(
                   key: const ValueKey('blur_placeholder'),
                   height: height ?? double.infinity,
                   width: double.infinity,
                   color: gradientBgColor,
+                );
+              } else if (blurAmount <= 0) {
+                child = KeyedSubtree(
+                  key: const ValueKey('blur_none'),
+                  child: ColorFiltered(
+                    colorFilter: ColorFilter.matrix([
+                      brightness,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      brightness,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      brightness,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      1,
+                      0,
+                    ]),
+                    child: AnymeXImage(
+                      imageUrl: blurSourceUrl,
+                      errorImage: blurFallbackUrl,
+                      radius: 0,
+                      fit: BoxFit.cover,
+                      width: double.infinity,
+                      height: height ?? double.infinity,
+                      color: blurColor,
+                    ),
+                  ),
                 );
               } else {
                 child = KeyedSubtree(
@@ -501,10 +569,26 @@ class _MediaDetailsPageState extends State<MediaDetailsPage>
                         )
                       : ColorFiltered(
                           colorFilter: ColorFilter.matrix([
-                            brightness, 0, 0, 0, 0,
-                            0, brightness, 0, 0, 0,
-                            0, 0, brightness, 0, 0,
-                            0, 0, 0, 1, 0,
+                            brightness,
+                            0,
+                            0,
+                            0,
+                            0,
+                            0,
+                            brightness,
+                            0,
+                            0,
+                            0,
+                            0,
+                            0,
+                            brightness,
+                            0,
+                            0,
+                            0,
+                            0,
+                            0,
+                            1,
+                            0,
                           ]),
                           child: ImageFiltered(
                             imageFilter: ImageFilter.blur(
@@ -529,13 +613,53 @@ class _MediaDetailsPageState extends State<MediaDetailsPage>
               );
             }
 
+            final topBar = Positioned(
+              top: MediaQuery.paddingOf(themedContext).top + 12,
+              left: 16,
+              right: 16,
+              child: ValueListenableBuilder<bool>(
+                valueListenable: _showScrolledTitle,
+                builder: (_, showTitle, __) => Obx(
+                  () => MediaHeaderTopBar(
+                    data: controller.media.value,
+                    showTitle: showTitle,
+                    onCastDlna: controller.isAnime &&
+                            controller.episodeList.isNotEmpty &&
+                            controller.media.value != null
+                        ? () => PlaylistCastDialog.show(
+                              themedContext,
+                              episodes:
+                                  List<Episode>.from(controller.episodeList),
+                              media: controller.media.value!,
+                              refreshEpisodes:
+                                  controller.refreshEpisodesForCast,
+                            )
+                        : null,
+                    onShare: () => MediaShare.showOptions(
+                      context: themedContext,
+                      baseMedia: controller.media.value,
+                      hydratedMedia: controller.media.value,
+                      isManga: controller.isManga || controller.isNovel,
+                    ),
+                  ),
+                ),
+              ),
+            );
+
             if (isDetailsOled || blurScope == 0) {
-              return scrollView;
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  scrollView,
+                  topBar,
+                ],
+              );
             }
 
             if (blurScope == 2) {
-              final washHeight = (MediaQuery.sizeOf(themedContext).height * 0.48)
-                  .clamp(320.0, 520.0);
+              final washHeight =
+                  (MediaQuery.sizeOf(themedContext).height * 0.48)
+                      .clamp(320.0, 520.0);
               return Stack(
                 fit: StackFit.expand,
                 children: [
@@ -579,6 +703,7 @@ class _MediaDetailsPageState extends State<MediaDetailsPage>
                     ),
                   ),
                   scrollView,
+                  topBar,
                 ],
               );
             }
@@ -608,6 +733,7 @@ class _MediaDetailsPageState extends State<MediaDetailsPage>
                   ),
                 ),
                 scrollView,
+                topBar,
               ],
             );
           }),
@@ -628,29 +754,39 @@ class _MediaDetailsPageState extends State<MediaDetailsPage>
 
   Widget buildBottomNavBar(BuildContext context) {
     final isAnime = controller.isAnime;
-    final navItems = [
-      NavItem(
-        selectedIcon: Iconsax.info_circle5,
-        unselectedIcon: Iconsax.info_circle,
-        label: context.l10n.info,
-        onTap: (index) => _onTabSelected(index),
-      ),
-      NavItem(
-        selectedIcon: isAnime ? Iconsax.play5 : Icons.menu_book_rounded,
-        unselectedIcon: isAnime ? Iconsax.play : Icons.menu_book_outlined,
-        label: isAnime ? 'Watch' : 'Read',
-        onTap: (index) => _onTabSelected(index),
-      ),
-      NavItem(
-        selectedIcon: HugeIcons.strokeRoundedComment01,
-        unselectedIcon: HugeIcons.strokeRoundedComment02,
-        label: context.l10n.comments,
-        onTap: (index) => _onTabSelected(index),
-      ),
-    ];
+
+    NavItem navItemFor(String id) {
+      switch (id) {
+        case 'content':
+          return NavItem(
+            selectedIcon: isAnime ? Iconsax.play5 : Icons.menu_book_rounded,
+            unselectedIcon: isAnime ? Iconsax.play : Icons.menu_book_outlined,
+            label: isAnime ? context.l10n.watch : context.l10n.read,
+            onTap: (index) => _onTabSelected(index),
+          );
+        case 'comments':
+          return NavItem(
+            selectedIcon: HugeIcons.strokeRoundedComment01,
+            unselectedIcon: HugeIcons.strokeRoundedComment02,
+            label: context.l10n.comments,
+            onTap: (index) => _onTabSelected(index),
+          );
+        case 'overview':
+        default:
+          return NavItem(
+            selectedIcon: Iconsax.info_circle5,
+            unselectedIcon: Iconsax.info_circle,
+            label: context.l10n.info,
+            onTap: (index) => _onTabSelected(index),
+          );
+      }
+    }
 
     return Obx(() {
-      final selected = controller.selectedPage.value;
+      final tabs = _visibleTabs;
+      final navItems = tabs.map(navItemFor).toList();
+      final selected = controller.selectedPage.value.clamp(0, tabs.length - 1);
+      final isContentTab = tabs[selected] == 'content';
       final isDesktop =
           getResponsiveValue(context, mobileValue: false, desktopValue: true);
 
@@ -660,19 +796,20 @@ class _MediaDetailsPageState extends State<MediaDetailsPage>
           AnimatedSize(
             duration: const Duration(milliseconds: 200),
             curve: Curves.easeOutCubic,
-            child: selected == 1
+            child: isContentTab
                 ? _buildContinueButton(context)
                 : const SizedBox.shrink(),
           ),
-          SafeArea(
-            child: ResponsiveNavBar(
-              isDesktop: false,
-              currentIndex: selected,
-              margin: EdgeInsets.fromLTRB(
-                  32, 0, 32, settingsController.bottomNavBarMargin),
-              items: navItems,
+          if (navItems.length > 1)
+            SafeArea(
+              child: ResponsiveNavBar(
+                isDesktop: false,
+                currentIndex: selected,
+                margin: EdgeInsets.fromLTRB(
+                    32, 0, 32, settingsController.bottomNavBarMargin),
+                items: navItems,
+              ),
             ),
-          ),
         ],
       );
       if (isDesktop) {
@@ -854,7 +991,7 @@ class _MediaDetailsPageState extends State<MediaDetailsPage>
                   key: const ValueKey('media_staff'),
                   child: ReusableCarousel(
                     data: mediaData.staff!,
-                    title: 'Staff',
+                    title: context.l10n.staff,
                     variant: DataVariant.staff,
                   ).bottomSpacing(16),
                 );
@@ -874,10 +1011,10 @@ class _MediaDetailsPageState extends State<MediaDetailsPage>
                   child: ReusableCarousel(
                     data: recs,
                     title: controller.isNovel
-                        ? 'Recommended Novels'
+                        ? uiLabel(Get.context!.l10n, 'Recommended Novels')
                         : (controller.isAnime
-                            ? 'Recommended Anime'
-                            : 'Recommended Manga'),
+                            ? uiLabel(Get.context!.l10n, 'Recommended Anime')
+                            : uiLabel(Get.context!.l10n, 'Recommended Manga')),
                     variant: DataVariant.recommendation,
                     type: controller.isNovel
                         ? ItemType.novel
@@ -964,7 +1101,8 @@ class _MediaDetailsPageState extends State<MediaDetailsPage>
                     .opaque(0.25, iReallyMeanIt: true),
                 borderRadius: BorderRadius.circular(16),
                 border: Border.all(
-                  color: colorScheme.onSurface.opaque(0.08, iReallyMeanIt: true),
+                  color:
+                      colorScheme.onSurface.opaque(0.08, iReallyMeanIt: true),
                   width: 1,
                 ),
               ),
@@ -998,7 +1136,9 @@ class _MediaDetailsPageState extends State<MediaDetailsPage>
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         AnymeXText(
-                          media.displayTitle.isNotEmpty ? media.displayTitle : 'Comments',
+                          media.displayTitle.isNotEmpty
+                              ? media.displayTitle
+                              : context.l10n.comments,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           size: 15,
@@ -1011,7 +1151,8 @@ class _MediaDetailsPageState extends State<MediaDetailsPage>
                             AnymeXContainer(
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 6, vertical: 2),
-                              color: colorScheme.primary.withValues(alpha: 0.12),
+                              color:
+                                  colorScheme.primary.withValues(alpha: 0.12),
                               borderRadius: BorderRadius.circular(4),
                               child: AnymeXText(
                                 formatName,
@@ -1052,7 +1193,8 @@ class _MediaDetailsPageState extends State<MediaDetailsPage>
                             else
                               const SizedBox(width: 18),
                             const SizedBox(width: 8),
-                            AnymeXText(context.l10n.topComments, maxLines: null),
+                            AnymeXText(context.l10n.topComments,
+                                maxLines: null),
                           ],
                         ),
                       ),
@@ -1066,7 +1208,8 @@ class _MediaDetailsPageState extends State<MediaDetailsPage>
                             else
                               const SizedBox(width: 18),
                             const SizedBox(width: 8),
-                            AnymeXText(context.l10n.newestFirst, maxLines: null),
+                            AnymeXText(context.l10n.newestFirst,
+                                maxLines: null),
                           ],
                         ),
                       ),
@@ -1080,7 +1223,8 @@ class _MediaDetailsPageState extends State<MediaDetailsPage>
                             else
                               const SizedBox(width: 18),
                             const SizedBox(width: 8),
-                            AnymeXText(context.l10n.oldestFirst, maxLines: null),
+                            AnymeXText(context.l10n.oldestFirst,
+                                maxLines: null),
                           ],
                         ),
                       ),
@@ -1150,7 +1294,8 @@ class _MediaDetailsPageState extends State<MediaDetailsPage>
     return AnymeXContainer(
       margin: const EdgeInsets.fromLTRB(16, 8, 16, 12),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      color: colorScheme.surfaceContainerHighest.opaque(0.25, iReallyMeanIt: true),
+      color:
+          colorScheme.surfaceContainerHighest.opaque(0.25, iReallyMeanIt: true),
       borderRadius: BorderRadius.circular(16),
       border: Border.all(
         color: colorScheme.onSurface.opaque(0.08, iReallyMeanIt: true),
@@ -1197,7 +1342,9 @@ class _MediaDetailsPageState extends State<MediaDetailsPage>
 
   Widget _buildContinueButton(BuildContext context) {
     return Obx(() {
-      final selectedPage = controller.selectedPage.value;
+      final tabs = _visibleTabs;
+      final selectedPage =
+          controller.selectedPage.value.clamp(0, tabs.length - 1);
       final isLoading = controller.isLoading.value;
       final isAnime = controller.isAnime;
       final count = isAnime
@@ -1205,7 +1352,7 @@ class _MediaDetailsPageState extends State<MediaDetailsPage>
           : controller.chapterList.length;
 
       final bool hasContent = count > 0 && !isLoading;
-      final bool showButton = selectedPage == 1 && hasContent;
+      final bool showButton = tabs[selectedPage] == 'content' && hasContent;
 
       if (!showButton) return const SizedBox.shrink();
 
@@ -1228,7 +1375,7 @@ class _MediaDetailsPageState extends State<MediaDetailsPage>
         final hasSpecificTitle = rawEpTitle.isNotEmpty &&
             !rawEpTitle.toLowerCase().startsWith('episode');
         titleText = hasSpecificTitle
-            ? 'EP $episodeNumber - $rawEpTitle'
+            ? context.l10n.epShortWithTitle(episodeNumber.toString(), rawEpTitle)
             : 'Episode $episodeNumber';
         imageUrl = ep.thumbnail?.isNotEmpty == true
             ? ep.thumbnail!
@@ -1257,15 +1404,18 @@ class _MediaDetailsPageState extends State<MediaDetailsPage>
         final hasSpecificTitle = rawChTitle.isNotEmpty &&
             !rawChTitle.toLowerCase().startsWith('chapter');
         titleText = hasSpecificTitle
-            ? 'CH ${ch.number} - $rawChTitle'
+            ? context.l10n.chShortWithTitle(ch.number.toString(), rawChTitle)
             : 'Chapter ${ch.number}';
         imageUrl = controller.media.value.poster;
         progressVal = controller.getChapterProgress(ch);
         onTap = () async {
           HapticFeedback.lightImpact();
           final activeSource = controller.activeSource.value;
-          if (activeSource == null) return;
+          final isLocal =
+              LocalLibraryPaths.isLocalMediaId(controller.media.value.id) ||
+                  ch.sourceName == 'local';
           if (controller.isNovel) {
+            if (!isLocal && activeSource == null) return;
             await navigate(() => NovelReader(
                   chapter: ch,
                   media: controller.media.value,
@@ -1274,38 +1424,14 @@ class _MediaDetailsPageState extends State<MediaDetailsPage>
                 ));
             controller.refreshProgress();
           } else {
+            if (!isLocal && activeSource == null) return;
             final mediaData = controller.media.value;
-            final dbId =
-                '${mediaData.id}_${mediaData.serviceType.name}_${mediaData.type}';
-
-            bool shouldTrackValue = false;
-            final auth = Get.find<ServiceHandler>();
-            final isLoggedInOnline = auth.isLoggedIn.value &&
-                auth.serviceType.value != ServicesType.extensions;
-
-            if (isLoggedInOnline) {
-              final savedTracking =
-                  DynamicKeys.trackingPermission.get<bool?>(dbId);
-              if (savedTracking != null) {
-                shouldTrackValue = savedTracking;
-              } else if (General.shouldAskForTrack.get(true) == false) {
-                shouldTrackValue = true;
-              } else {
-                final isExtension =
-                    mediaData.serviceType == ServicesType.extensions;
-                final hasTrackBinding =
-                    Get.isRegistered<TrackBindingController>() &&
-                        Get.find<TrackBindingController>()
-                            .hasAnyBinding(mediaData.id);
-
-                if (isExtension) {
-                  shouldTrackValue = hasTrackBinding;
-                } else {
-                  final result = await showTrackingDialog(context, dbId: dbId);
-                  shouldTrackValue = result ?? false;
-                }
-              }
-            }
+            final shouldTrackValue =
+                await TrackBindingController.resolveShouldTrack(
+              media: mediaData,
+              context: context,
+              askDialog: (ctx, id) => showTrackingDialog(ctx, dbId: id),
+            );
 
             final filteredChapters = controller.currentScanlatorChapters;
 
@@ -1313,7 +1439,7 @@ class _MediaDetailsPageState extends State<MediaDetailsPage>
                   anilistData: mediaData,
                   chapterList: filteredChapters,
                   currentChapter: ch,
-                  shouldTrack: shouldTrackValue,
+                  shouldTrack: shouldTrackValue ?? false,
                 ));
             controller.refreshProgress();
           }
@@ -1343,7 +1469,7 @@ class _MediaDetailsPageState extends State<MediaDetailsPage>
             behavior: HitTestBehavior.opaque,
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 300),
-              height: 52,
+              height: 60,
               width: double.infinity,
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
               decoration: BoxDecoration(
@@ -1391,7 +1517,6 @@ class _MediaDetailsPageState extends State<MediaDetailsPage>
                           overflow: TextOverflow.ellipsis,
                           isMarquee: true,
                         ),
-                        const SizedBox(height: 5),
                         ClipRRect(
                           borderRadius: BorderRadius.circular(50),
                           child: AnymeXLinearIndicator(

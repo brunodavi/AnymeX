@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui';
+import 'package:anymex/l10n/l10n_extension.dart';
 import 'package:anymex/controllers/settings/settings.dart';
 import 'package:anymex/database/data_keys/keys.dart';
 import 'package:anymex/screens/anime/watch/controller/player_controller.dart';
@@ -15,6 +16,7 @@ import 'package:anymex/widgets/anymex_widgets/anymex_section_builder.dart';
 import 'package:anymex/widgets/anymex_widgets/anymex_segmented_button.dart';
 import 'package:anymex/widgets/anymex_widgets/anymex_tile.dart';
 import 'package:anymex/widgets/anymex_widgets/anymex_text.dart';
+import 'package:anymex/widgets/anymex_widgets/anymex_tabbar.dart';
 import 'package:anymex/widgets/anymex_widgets/anymex_titlebar.dart';
 import 'package:anymex/widgets/common/anymex_pills.dart';
 import 'package:anymex/widgets/common/anymex_slider_m3.dart';
@@ -29,76 +31,6 @@ import 'package:path_provider/path_provider.dart';
 
 class ColorProfileManager {
   static const Map<String, Map<String, int>> profiles = {
-    "cinema": {
-      "brightness": 2,
-      "contrast": 12,
-      "saturation": 8,
-      "gamma": 5,
-      "hue": 0,
-    },
-    "cinema_dark": {
-      "brightness": -12,
-      "contrast": 18,
-      "saturation": 6,
-      "gamma": 12,
-      "hue": -1,
-    },
-    "cinema_hdr": {
-      "brightness": 5,
-      "contrast": 22,
-      "saturation": 12,
-      "gamma": 3,
-      "hue": -1,
-    },
-    "anime": {
-      "brightness": 10,
-      "contrast": 22,
-      "saturation": 30,
-      "gamma": -3,
-      "hue": 3,
-    },
-    "anime_vibrant": {
-      "brightness": 14,
-      "contrast": 25,
-      "saturation": 35,
-      "gamma": -4,
-      "hue": 4,
-    },
-    "anime_soft": {
-      "brightness": 5,
-      "contrast": 10,
-      "saturation": 15,
-      "gamma": 0,
-      "hue": 0,
-    },
-    "anime_4k": {
-      "brightness": 2,
-      "contrast": 8,
-      "saturation": 12,
-      "gamma": 1,
-      "hue": 1,
-    },
-    "vivid": {
-      "brightness": 8,
-      "contrast": 25,
-      "saturation": 30,
-      "gamma": -2,
-      "hue": 0,
-    },
-    "vivid_pop": {
-      "brightness": 10,
-      "contrast": 28,
-      "saturation": 35,
-      "gamma": -3,
-      "hue": 0,
-    },
-    "vivid_warm": {
-      "brightness": 6,
-      "contrast": 22,
-      "saturation": 28,
-      "gamma": -1,
-      "hue": 5,
-    },
     "natural": {
       "brightness": 0,
       "contrast": 0,
@@ -106,33 +38,68 @@ class ColorProfileManager {
       "gamma": 0,
       "hue": 0,
     },
+    "anime": {
+      "brightness": 4,
+      "contrast": 14,
+      "saturation": 18,
+      "gamma": -1,
+      "hue": 0,
+    },
+    "anime_vibrant": {
+      "brightness": 6,
+      "contrast": 18,
+      "saturation": 28,
+      "gamma": -2,
+      "hue": 0,
+    },
+    "cinema": {
+      "brightness": 1,
+      "contrast": 8,
+      "saturation": 6,
+      "gamma": 3,
+      "hue": 0,
+    },
+    "cinema_dark": {
+      "brightness": -6,
+      "contrast": 12,
+      "saturation": 4,
+      "gamma": 8,
+      "hue": 0,
+    },
+    "vivid": {
+      "brightness": 4,
+      "contrast": 16,
+      "saturation": 22,
+      "gamma": -1,
+      "hue": 0,
+    },
+    "vivid_pop": {
+      "brightness": 7,
+      "contrast": 22,
+      "saturation": 32,
+      "gamma": -3,
+      "hue": 0,
+    },
     "grayscale": {
       "brightness": 0,
-      "contrast": 10,
+      "contrast": 8,
       "saturation": -100,
       "gamma": 0,
       "hue": 0,
     },
     "warm": {
-      "brightness": 3,
-      "contrast": 8,
-      "saturation": 15,
-      "gamma": -2,
-      "hue": 10,
+      "brightness": 2,
+      "contrast": 6,
+      "saturation": 10,
+      "gamma": -1,
+      "hue": 4,
     },
     "cool": {
       "brightness": 0,
-      "contrast": 10,
-      "saturation": 10,
-      "gamma": 2,
-      "hue": -10,
-    },
-    "dark": {
-      "brightness": -15,
-      "contrast": 15,
-      "saturation": -5,
-      "gamma": 10,
-      "hue": 0,
+      "contrast": 8,
+      "saturation": 8,
+      "gamma": 1,
+      "hue": -4,
     },
   };
 
@@ -268,6 +235,20 @@ class _ColorProfilerContentState extends State<_ColorProfilerContent> {
   late bool _experimentalEnabled;
   bool _isComparing = false;
   bool _isFullFramePreview = false;
+  final ValueNotifier<bool> _isDraggingDivider = ValueNotifier<bool>(false);
+  bool _isCapturingBaseline = false;
+  final ValueNotifier<double> _dividerRatio = ValueNotifier<double>(0.5);
+  Uint8List? _unfilteredFrameBytes;
+  List<PillItem>? _cachedShaderPills;
+  List<PillItem>? _cachedPresetPills;
+  String? _lastPillShader;
+  bool? _lastPillShadersOn;
+  String? _lastPillProfile;
+
+  static const Color _baselineOverlayColor = Color(0x8C000000);
+  static const Color _dividerLineColor = Color(0xE6FFFFFF);
+  static const Color _handleShadowColor = Color(0x59000000);
+  static const Color _badgeBgColor = Color(0xA6000000);
   bool _resetDone = false;
   Timer? _resetTimer;
   Timer? _holdTimer;
@@ -296,19 +277,13 @@ class _ColorProfilerContentState extends State<_ColorProfilerContent> {
     (id: 'C+A', title: 'Mode C+A', sub: 'Clean, then sharpen'),
   ];
 
-  static const List<({String key, String title})> _presetDefs = [
-    (key: 'natural', title: 'Natural'),
-    (key: 'vivid', title: 'Vivid'),
-    (key: 'cinema', title: 'Cinema'),
-    (key: 'anime_soft', title: 'Soft'),
-    (key: 'warm', title: 'Warm'),
-    (key: 'cool', title: 'Cool'),
-    (key: 'anime_4k', title: 'Anime 4K'),
-    (key: 'cinema_hdr', title: 'Cinema HDR'),
-    (key: 'vivid_pop', title: 'Vivid Pop'),
-    (key: 'dark', title: 'Dark'),
-    (key: 'grayscale', title: 'Grayscale'),
-  ];
+  static final List<({String key, String title})> _presetDefs =
+      ColorProfileManager.profiles.entries
+          .map((entry) => (
+                key: entry.key,
+                title: entry.key.capitalize!.replaceAll('_', ' ')
+              ))
+          .toList();
 
   static const List<({String key, String label})> _adjustDefs = [
     (key: 'brightness', label: 'Brightness'),
@@ -349,6 +324,8 @@ class _ColorProfilerContentState extends State<_ColorProfilerContent> {
   void dispose() {
     _resetTimer?.cancel();
     _holdTimer?.cancel();
+    _isDraggingDivider.dispose();
+    _dividerRatio.dispose();
     _dio?.close(force: true);
     super.dispose();
   }
@@ -365,14 +342,14 @@ class _ColorProfilerContentState extends State<_ColorProfilerContent> {
 
   String get _summaryText {
     if (!_areShadersDownloaded) {
-      return 'Not installed';
+      return Get.context!.l10n.notInstalledLower;
     }
     if (_shadersOn &&
         _selectedShader.isNotEmpty &&
         _selectedShader != 'Default') {
       return 'Mode $_selectedMode';
     }
-    return 'Shaders off';
+    return Get.context!.l10n.shadersOff;
   }
 
   Future<void> _checkShaders() async {
@@ -490,15 +467,51 @@ class _ColorProfilerContentState extends State<_ColorProfilerContent> {
     if (!_isComparing) return;
     setState(() => _isComparing = false);
     HapticFeedback.lightImpact();
+    _restorePreviewEffects();
+  }
+
+  void _restorePreviewEffects() {
     if (_shadersOn &&
         _selectedShader.isNotEmpty &&
         _selectedShader != 'Default') {
       _applyCurrentShaderMode();
+    } else {
+      PlayerShaders.setShaders(widget.player, "Default");
     }
     if (_selectedProfile == 'custom') {
       ColorProfileManager().applyCustomSettings(_customSettings, widget.player);
     } else {
       ColorProfileManager().applyColorProfile(_selectedProfile, widget.player);
+    }
+  }
+
+  Future<void> _captureUnfilteredFrame() async {
+    if (widget.player == null || _isCapturingBaseline) return;
+    if (mounted) setState(() => _isCapturingBaseline = true);
+    final needsReset = (_shadersOn &&
+            _selectedShader.isNotEmpty &&
+            _selectedShader != 'Default') ||
+        _selectedProfile != 'natural';
+    try {
+      if (needsReset) {
+        await PlayerShaders.setShaders(widget.player, "Default");
+        await ColorProfileManager().applyColorProfile('natural', widget.player);
+        await Future.delayed(const Duration(milliseconds: 120));
+      }
+      final dynamic p = widget.player;
+      final bytes = await p.screenshot(
+        includeLibassSubtitles: false,
+        format: 'image/jpeg',
+      );
+      if (bytes != null && mounted) {
+        setState(() => _unfilteredFrameBytes = bytes);
+      }
+    } catch (_) {
+    } finally {
+      if (mounted) setState(() => _isCapturingBaseline = false);
+      if (needsReset && mounted) {
+        _restorePreviewEffects();
+      }
     }
   }
 
@@ -565,14 +578,14 @@ class _ColorProfilerContentState extends State<_ColorProfilerContent> {
     setState(() {
       _isDownloading = true;
       _downloadProgress = 0.0;
-      _statusText = 'Connecting…';
+      _statusText = Get.context!.l10n.connectingEllipsis;
     });
 
     try {
       await Future.delayed(const Duration(milliseconds: 200));
       if (!mounted) return;
       setState(() {
-        _statusText = 'Downloading shaders…';
+        _statusText = Get.context!.l10n.downloadingShaders;
         _downloadProgress = 10.0;
       });
 
@@ -599,7 +612,7 @@ class _ColorProfilerContentState extends State<_ColorProfilerContent> {
 
       if (!mounted) return;
       setState(() {
-        _statusText = 'Extracting files…';
+        _statusText = Get.context!.l10n.extractingFiles;
         _downloadProgress = 75.0;
       });
 
@@ -620,7 +633,7 @@ class _ColorProfilerContentState extends State<_ColorProfilerContent> {
 
       if (!mounted) return;
       setState(() {
-        _statusText = 'Finishing up…';
+        _statusText = Get.context!.l10n.finishingUp;
         _downloadProgress = 100.0;
         _isDownloading = false;
         _areShadersDownloaded = true;
@@ -641,7 +654,7 @@ class _ColorProfilerContentState extends State<_ColorProfilerContent> {
     setState(() {
       _isDownloading = false;
       _downloadProgress = 0.0;
-      _statusText = 'Connecting…';
+      _statusText = Get.context!.l10n.connectingEllipsis;
     });
   }
 
@@ -649,12 +662,9 @@ class _ColorProfilerContentState extends State<_ColorProfilerContent> {
     final theme = context.theme;
     final colors = theme.colorScheme;
     final isDesktop = !Platform.isAndroid && !Platform.isIOS;
-    final titleBarHeight =
-        (Platform.isWindows && !AnymeXTitleBar.isFullScreen.value) ? 40.0 : 0.0;
-    final topPadding = (MediaQuery.paddingOf(context).top +
-            titleBarHeight +
-            (isDesktop ? 16.0 : 10.0))
-        .clamp(16.0, 120.0);
+    final topPadding =
+        (MediaQuery.paddingOf(context).top + (isDesktop ? 12.0 : 10.0))
+            .clamp(12.0, 80.0);
 
     return Padding(
       padding: EdgeInsets.fromLTRB(20, topPadding, 16, 10),
@@ -693,6 +703,9 @@ class _ColorProfilerContentState extends State<_ColorProfilerContent> {
                 Get.find<PlayerController>().showControls.value = false;
               }
               setState(() => _isFullFramePreview = true);
+              if (_unfilteredFrameBytes == null) {
+                _captureUnfilteredFrame();
+              }
             },
             style: IconButton.styleFrom(
               backgroundColor: colors.surfaceContainerHigh,
@@ -732,9 +745,7 @@ class _ColorProfilerContentState extends State<_ColorProfilerContent> {
     final size = MediaQuery.sizeOf(context);
     final isDesktop = !Platform.isAndroid && !Platform.isIOS;
     final panelWidth = size.width * (isDesktop ? 0.4 : 0.6);
-    final titleBarHeight =
-        (Platform.isWindows && !AnymeXTitleBar.isFullScreen.value) ? 40.0 : 0.0;
-    final topSafe = MediaQuery.paddingOf(context).top + titleBarHeight;
+    final topSafe = MediaQuery.paddingOf(context).top;
 
     return Material(
       type: MaterialType.transparency,
@@ -778,7 +789,7 @@ class _ColorProfilerContentState extends State<_ColorProfilerContent> {
                     ],
                   ),
                   child: AnymeXText.semiBold(
-                    'Original · shaders off',
+                    Get.context!.l10n.originalShadersOff,
                     style: TextStyle(
                       color: colors.onPrimary,
                       fontSize: 14,
@@ -849,33 +860,30 @@ class _ColorProfilerContentState extends State<_ColorProfilerContent> {
         _buildPaneHeader(),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
-          child: Container(
-            height: 60,
-            padding: const EdgeInsets.all(4),
-            decoration: BoxDecoration(
-              color: colors.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(30),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child:
-                      _buildDesktopTabButton('shaders', 'Shaders', Iconsax.eye),
-                ),
-                Expanded(
-                  child: _buildDesktopTabButton(
-                      'presets', 'Presets', Icons.dashboard_customize_rounded),
-                ),
-                Expanded(
-                  child: _buildDesktopTabButton(
-                      'custom', 'Custom', Icons.tune_rounded),
-                ),
-                Expanded(
-                  child: _buildDesktopTabButton(
-                      'visual', 'Visual', Icons.movie_filter_rounded),
-                ),
-              ],
-            ),
+          child: AnymeXTabBar(
+            selectTabs: [
+              Get.context!.l10n.shadersLabel,
+              Get.context!.l10n.presetsLabel,
+              'Custom',
+              Get.context!.l10n.visualLabel,
+            ],
+            icons: const [
+              Iconsax.eye,
+              Icons.dashboard_customize_rounded,
+              Icons.tune_rounded,
+              Icons.movie_filter_rounded,
+            ],
+            selectedIndex: const ['shaders', 'presets', 'custom', 'visual']
+                .indexOf(_selectedTab)
+                .clamp(0, 3),
+            onTabSelected: (index) {
+              const tabIds = ['shaders', 'presets', 'custom', 'visual'];
+              final tabId = tabIds[index];
+              setState(() => _selectedTab = tabId);
+              if (tabId == 'presets' && _capturedFrame == null) {
+                _captureCurrentFrame();
+              }
+            },
           ),
         ),
         Expanded(
@@ -926,7 +934,7 @@ class _ColorProfilerContentState extends State<_ColorProfilerContent> {
                         ),
                         const SizedBox(width: 8),
                         AnymeXText.semiBold(
-                          _resetDone ? 'Reset done' : 'Reset $_tabResetName',
+                          _resetDone ? Get.context!.l10n.resetDone : Get.context!.l10n.resetTarget(_tabResetName),
                           style: TextStyle(
                             fontSize: 14,
                             color:
@@ -969,7 +977,7 @@ class _ColorProfilerContentState extends State<_ColorProfilerContent> {
                         ),
                         const SizedBox(width: 8),
                         AnymeXText.semiBold(
-                          'Hold to compare',
+                          Get.context!.l10n.holdToCompare,
                           style: TextStyle(
                             fontSize: 14,
                             color: _isComparing
@@ -1060,16 +1068,16 @@ class _ColorProfilerContentState extends State<_ColorProfilerContent> {
                 padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
                 child: Column(
                   children: [
-                    _buildMobileTabButton('shaders', 'Shaders', Iconsax.eye),
+                    _buildMobileTabButton('shaders', Get.context!.l10n.shadersLabel, Iconsax.eye),
                     const SizedBox(height: 6),
-                    _buildMobileTabButton('presets', 'Presets',
+                    _buildMobileTabButton('presets', Get.context!.l10n.presetsLabel,
                         Icons.dashboard_customize_rounded),
                     const SizedBox(height: 6),
                     _buildMobileTabButton(
                         'custom', 'Custom', Icons.tune_rounded),
                     const SizedBox(height: 6),
                     _buildMobileTabButton(
-                        'visual', 'Visual', Icons.movie_filter_rounded),
+                        'visual', Get.context!.l10n.visualLabel, Icons.movie_filter_rounded),
                   ],
                 ),
               ),
@@ -1174,7 +1182,7 @@ class _ColorProfilerContentState extends State<_ColorProfilerContent> {
                                     ),
                                     const SizedBox(width: 6),
                                     AnymeXText.semiBold(
-                                      'Compare',
+                                      Get.context!.l10n.compareLabel,
                                       style: TextStyle(
                                         fontSize: 13,
                                         color: _isComparing
@@ -1334,7 +1342,7 @@ class _ColorProfilerContentState extends State<_ColorProfilerContent> {
                         ),
                         alignment: Alignment.center,
                         child: AnymeXText.semiBold(
-                          'Download now',
+                          Get.context!.l10n.downloadNow,
                           style: TextStyle(
                             fontSize: 15,
                             color: colors.onPrimary,
@@ -1509,7 +1517,7 @@ class _ColorProfilerContentState extends State<_ColorProfilerContent> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           AnymeXText.semiBold(
-                            'Default · no shader',
+                            Get.context!.l10n.defaultNoShader,
                             style: TextStyle(
                               fontSize: 15,
                               color: isDefault
@@ -2243,8 +2251,8 @@ class _ColorProfilerContentState extends State<_ColorProfilerContent> {
               ),
             ),
             AnymeXTile.toggle(
-              title: 'Sigmoid upscaling',
-              subtitle: 'Reduces color ringing artifacts',
+              title: context.l10n.sigmoidUpscaling,
+              subtitle: context.l10n.reducesColorRingingArtifacts,
               value: sigmoid,
               onChanged: (val) {
                 setState(() => _visualSettings['sigmoidUpscaling'] = val);
@@ -2252,8 +2260,8 @@ class _ColorProfilerContentState extends State<_ColorProfilerContent> {
               },
             ),
             AnymeXTile.toggle(
-              title: 'Correct downscaling',
-              subtitle: 'Downscales in linear light space',
+              title: context.l10n.correctDownscaling,
+              subtitle: context.l10n.downscalesInLinearLightSpace,
               value: downscale,
               onChanged: (val) {
                 setState(() => _visualSettings['correctDownscaling'] = val);
@@ -2264,11 +2272,11 @@ class _ColorProfilerContentState extends State<_ColorProfilerContent> {
         ),
         const SizedBox(height: 16),
         AnymeXSectionBuilder(
-          title: 'Motion & Dithering',
+          title: context.l10n.motionDithering,
           children: [
             AnymeXTile.toggle(
-              title: 'Frame interpolation',
-              subtitle: 'Smooth motion between video frames',
+              title: context.l10n.frameInterpolation,
+              subtitle: context.l10n.smoothMotionBetweenVideoFrames,
               value: interpolation,
               onChanged: (val) {
                 setState(() => _visualSettings['interpolation'] = val);
@@ -2276,8 +2284,8 @@ class _ColorProfilerContentState extends State<_ColorProfilerContent> {
               },
             ),
             AnymeXTile.toggle(
-              title: 'Temporal dither',
-              subtitle: 'Reduces color banding with subtle noise',
+              title: context.l10n.temporalDither,
+              subtitle: context.l10n.reducesColorBandingWithSubtle,
               value: dither,
               onChanged: (val) {
                 setState(() => _visualSettings['temporalDither'] = val);
@@ -2320,23 +2328,66 @@ class _ColorProfilerContentState extends State<_ColorProfilerContent> {
     );
   }
 
-  Widget _buildFullFramePreview() {
-    if (Get.isRegistered<PlayerController>()) {
-      final pc = Get.find<PlayerController>();
-      if (pc.showControls.value) {
-        pc.showControls.value = false;
-      }
+  List<PillItem> _getPreviewShaderPills(List<String> shaderModes) {
+    if (_cachedShaderPills == null ||
+        _lastPillShader != _selectedShader ||
+        _lastPillShadersOn != _shadersOn) {
+      _lastPillShader = _selectedShader;
+      _lastPillShadersOn = _shadersOn;
+      _cachedShaderPills = shaderModes.map((mode) {
+        final isSelected = mode == 'Default'
+            ? (!_shadersOn ||
+                _selectedShader == 'Default' ||
+                _selectedShader.isEmpty)
+            : (_shadersOn &&
+                _selectedShader.isNotEmpty &&
+                _selectedShader != 'Default' &&
+                _extractModeFromShader(_selectedShader) ==
+                    mode.replaceFirst('Mode ', ''));
+        return PillItem(
+          label: mode,
+          isSelected: isSelected,
+          onTap: () {
+            if (mode == 'Default') {
+              setState(() => _shadersOn = false);
+              _setShader('Default');
+            } else {
+              final cleanMode = mode.replaceFirst('Mode ', '');
+              setState(() {
+                _selectedMode = cleanMode;
+                _shadersOn = true;
+              });
+              _applyCurrentShaderMode();
+            }
+          },
+        );
+      }).toList();
     }
+    return _cachedShaderPills!;
+  }
 
+  List<PillItem> _getPreviewPresetPills() {
+    if (_cachedPresetPills == null || _lastPillProfile != _selectedProfile) {
+      _lastPillProfile = _selectedProfile;
+      _cachedPresetPills = _presetDefs.map((p) {
+        return PillItem(
+          label: p.title,
+          isSelected: _selectedProfile == p.key,
+          onTap: () => _selectProfile(p.key),
+        );
+      }).toList();
+    }
+    return _cachedPresetPills!;
+  }
+
+  Widget _buildFullFramePreview() {
     final theme = context.theme;
     final colors = theme.colorScheme;
     final padding = MediaQuery.paddingOf(context);
     final isDesktop = !Platform.isAndroid && !Platform.isIOS;
-    final titleBarHeight =
-        (Platform.isWindows && !AnymeXTitleBar.isFullScreen.value) ? 40.0 : 0.0;
-    final safeTop = (padding.top + titleBarHeight + (isDesktop ? 16.0 : 10.0))
-        .clamp(16.0, 120.0);
+    final safeTop = (padding.top + (isDesktop ? 12.0 : 10.0)).clamp(12.0, 80.0);
     final safeBottom = math.max(padding.bottom, 16.0);
+    final summaryText = _summaryText;
 
     const shaderModes = [
       'Default',
@@ -2348,18 +2399,290 @@ class _ColorProfilerContentState extends State<_ColorProfilerContent> {
       'Mode C+A',
     ];
 
+    final shaderPills = _getPreviewShaderPills(shaderModes);
+    final presetPills = _getPreviewPresetPills();
+
+    final topBarContent = Row(
+      children: [
+        InkWell(
+          onTap: () => setState(() => _isFullFramePreview = false),
+          borderRadius: BorderRadius.circular(16),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: colors.surface.withValues(alpha: 0.90),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: colors.outlineVariant.withValues(alpha: 0.3),
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.tune_rounded, size: 18, color: colors.onSurface),
+                const SizedBox(width: 8),
+                AnymeXText(
+                  'Controls',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    color: colors.onSurface,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const Spacer(),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          decoration: BoxDecoration(
+            color: colors.surface.withValues(alpha: 0.90),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: colors.outlineVariant.withValues(alpha: 0.3),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 7,
+                height: 7,
+                decoration: BoxDecoration(
+                  color: colors.primary,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 8),
+              AnymeXText.semiBold(
+                summaryText,
+                style: TextStyle(
+                  color: colors.primary,
+                  fontSize: 12,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const Spacer(),
+        IconButton(
+          onPressed: () => Navigator.pop(context),
+          style: IconButton.styleFrom(
+            backgroundColor: colors.surfaceContainerHigh,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+          ),
+          icon: Icon(Icons.close_rounded, color: colors.onSurface),
+        ),
+      ],
+    );
+
+    final bottomBarContent = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: BoxDecoration(
+        color: colors.surface.withValues(alpha: 0.94),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(
+          color: colors.outlineVariant.withValues(alpha: 0.3),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: colors.shadow.withValues(alpha: 0.35),
+            blurRadius: 20,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              SizedBox(
+                width: 60,
+                child: AnymeXText.semiBold(
+                  context.l10n.shadersLabel,
+                  style: TextStyle(
+                    color: colors.onSurfaceVariant,
+                    fontSize: 11,
+                  ),
+                ),
+              ),
+              Expanded(
+                child: AnymeXPills(
+                  items: shaderPills,
+                  style: PillStyle.connective,
+                  scrollable: true,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              SizedBox(
+                width: 60,
+                child: AnymeXText.semiBold(
+                  context.l10n.presetsLabel,
+                  style: TextStyle(
+                    color: colors.onSurfaceVariant,
+                    fontSize: 11,
+                  ),
+                ),
+              ),
+              Expanded(
+                child: AnymeXPills(
+                  items: presetPills,
+                  style: PillStyle.connective,
+                  scrollable: true,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+
     return Stack(
       children: [
         Positioned.fill(
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () {
-              if (Get.isRegistered<PlayerController>()) {
-                Get.find<PlayerController>().showControls.value = false;
-              }
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final maxWidth = constraints.maxWidth;
+              final maxHeight = constraints.maxHeight;
+              final unfilteredImage = _unfilteredFrameBytes != null
+                  ? Image.memory(
+                      _unfilteredFrameBytes!,
+                      fit: BoxFit.contain,
+                      width: maxWidth,
+                      height: maxHeight,
+                      gaplessPlayback: true,
+                      filterQuality: FilterQuality.medium,
+                    )
+                  : null;
+
+              return GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () {
+                  if (Get.isRegistered<PlayerController>()) {
+                    Get.find<PlayerController>().showControls.value = false;
+                  }
+                },
+                onHorizontalDragStart: (_) {
+                  _isDraggingDivider.value = true;
+                },
+                onHorizontalDragUpdate: (details) {
+                  _dividerRatio.value =
+                      (details.localPosition.dx / maxWidth).clamp(0.0, 1.0);
+                },
+                onHorizontalDragEnd: (_) {
+                  _isDraggingDivider.value = false;
+                },
+                onHorizontalDragCancel: () {
+                  _isDraggingDivider.value = false;
+                },
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    ValueListenableBuilder<double>(
+                      valueListenable: _dividerRatio,
+                      child: unfilteredImage,
+                      builder: (context, ratio, child) {
+                        final handleOffset = maxWidth * ratio;
+                        return Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            if (child != null)
+                              ClipRect(
+                                clipper: _BeforeFrameClipper(ratio),
+                                child: child,
+                              ),
+                            Positioned(
+                              left: handleOffset - 1,
+                              top: 0,
+                              bottom: 0,
+                              child: const ColoredBox(
+                                color: _dividerLineColor,
+                                child: SizedBox(width: 2),
+                              ),
+                            ),
+                            Positioned(
+                              left: handleOffset - 20,
+                              top: maxHeight / 2 - 20,
+                              child: Listener(
+                                onPointerDown: (_) =>
+                                    _isDraggingDivider.value = true,
+                                onPointerUp: (_) =>
+                                    _isDraggingDivider.value = false,
+                                onPointerCancel: (_) =>
+                                    _isDraggingDivider.value = false,
+                                child: Container(
+                                  width: 40,
+                                  height: 40,
+                                  decoration: const BoxDecoration(
+                                    color: Colors.white,
+                                    shape: BoxShape.circle,
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: _handleShadowColor,
+                                        blurRadius: 8,
+                                        offset: Offset(0, 2),
+                                      ),
+                                    ],
+                                  ),
+                                  child: const Icon(
+                                    Icons.swap_horiz_rounded,
+                                    color: Colors.black,
+                                    size: 22,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                    ValueListenableBuilder<bool>(
+                      valueListenable: _isDraggingDivider,
+                      builder: (context, isDragging, _) {
+                        if (!isDragging) return const SizedBox.shrink();
+                        return Stack(
+                          children: [
+                            Positioned(
+                              left: 16,
+                              top: safeTop,
+                              child: _buildComparisonBadge('Original'),
+                            ),
+                            Positioned(
+                              right: 16,
+                              top: safeTop,
+                              child: _buildComparisonBadge(summaryText),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              );
             },
           ),
         ),
+        if (_isCapturingBaseline)
+          const Positioned.fill(
+            child: ColoredBox(
+              color: _baselineOverlayColor,
+              child: Center(
+                child: CircularProgressIndicator(
+                  color: Colors.white,
+                  strokeWidth: 3,
+                ),
+              ),
+            ),
+          ),
         if (_isComparing)
           Positioned(
             top: safeTop,
@@ -2383,7 +2706,7 @@ class _ColorProfilerContentState extends State<_ColorProfilerContent> {
                   ],
                 ),
                 child: AnymeXText.semiBold(
-                  'Original · shaders off',
+                  context.l10n.originalShadersOff,
                   style: TextStyle(
                     color: colors.onPrimary,
                     fontSize: 14,
@@ -2396,232 +2719,71 @@ class _ColorProfilerContentState extends State<_ColorProfilerContent> {
           top: safeTop,
           left: 16,
           right: 16,
-          child: AnimatedOpacity(
-            duration: const Duration(milliseconds: 100),
-            opacity: _isComparing ? 0.0 : 1.0,
-            child: Row(
-              children: [
-                InkWell(
-                  onTap: () => setState(() => _isFullFramePreview = false),
-                  borderRadius: BorderRadius.circular(16),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 10),
-                    decoration: BoxDecoration(
-                      color: colors.surface.withValues(alpha: 0.90),
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(
-                        color: colors.outlineVariant.withValues(alpha: 0.3),
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.tune_rounded,
-                            size: 18, color: colors.onSurface),
-                        const SizedBox(width: 8),
-                        AnymeXText(
-                          'Controls',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w500,
-                            color: colors.onSurface,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+          child: ValueListenableBuilder<bool>(
+            valueListenable: _isDraggingDivider,
+            child: topBarContent,
+            builder: (context, isDragging, child) {
+              final hide = _isComparing || isDragging;
+              return IgnorePointer(
+                ignoring: hide,
+                child: AnimatedOpacity(
+                  duration: const Duration(milliseconds: 150),
+                  opacity: hide ? 0.0 : 1.0,
+                  child: child,
                 ),
-                const Spacer(),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: colors.surface.withValues(alpha: 0.90),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(
-                      color: colors.outlineVariant.withValues(alpha: 0.3),
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 7,
-                        height: 7,
-                        decoration: BoxDecoration(
-                          color: colors.primary,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      AnymeXText.semiBold(
-                        _summaryText,
-                        style: TextStyle(
-                          color: colors.primary,
-                          fontSize: 12,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const Spacer(),
-                IconButton(
-                  onPressed: () => Navigator.pop(context),
-                  style: IconButton.styleFrom(
-                    backgroundColor: colors.surfaceContainerHigh,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  icon: Icon(Icons.close_rounded, color: colors.onSurface),
-                ),
-              ],
-            ),
+              );
+            },
           ),
         ),
         Positioned(
           bottom: safeBottom,
           left: 16,
           right: 16,
-          child: AnimatedOpacity(
-            duration: const Duration(milliseconds: 100),
-            opacity: _isComparing ? 0.0 : 1.0,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              decoration: BoxDecoration(
-                color: colors.surface.withValues(alpha: 0.94),
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(
-                  color: colors.outlineVariant.withValues(alpha: 0.3),
+          child: ValueListenableBuilder<bool>(
+            valueListenable: _isDraggingDivider,
+            child: bottomBarContent,
+            builder: (context, isDragging, child) {
+              final hide = _isComparing || isDragging;
+              return IgnorePointer(
+                ignoring: hide,
+                child: AnimatedOpacity(
+                  duration: const Duration(milliseconds: 150),
+                  opacity: hide ? 0.0 : 1.0,
+                  child: child,
                 ),
-                boxShadow: [
-                  BoxShadow(
-                    color: colors.shadow.withValues(alpha: 0.35),
-                    blurRadius: 20,
-                    offset: const Offset(0, 6),
-                  ),
-                ],
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      SizedBox(
-                        width: 60,
-                        child: AnymeXText.semiBold(
-                          'Profile',
-                          style: TextStyle(
-                            color: colors.onSurfaceVariant,
-                            fontSize: 11,
-                          ),
-                        ),
-                      ),
-                      Expanded(
-                        child: AnymeXSegmentedButtonGroup<String>(
-                          selected: _selectedTier,
-                          items: const [
-                            (value: 'mid', title: 'Mid-range', icon: null),
-                            (value: 'high', title: 'High-end', icon: null),
-                          ],
-                          height: 38,
-                          selectedRadius: 19,
-                          unselectedRadius: 10,
-                          onSelected: (tier) {
-                            setState(() {
-                              _selectedTier = tier;
-                              settingsController.selectedProfile =
-                                  tier == 'high' ? 'HIGH-END' : 'MID-END';
-                            });
-                            if (_shadersOn) _applyCurrentShaderMode();
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      SizedBox(
-                        width: 60,
-                        child: AnymeXText.semiBold(
-                          'Shaders',
-                          style: TextStyle(
-                            color: colors.onSurfaceVariant,
-                            fontSize: 11,
-                          ),
-                        ),
-                      ),
-                      Expanded(
-                        child: AnymeXPills(
-                          items: shaderModes.map((mode) {
-                            final isSelected = mode == 'Default'
-                                ? (!_shadersOn ||
-                                    _selectedShader == 'Default' ||
-                                    _selectedShader.isEmpty)
-                                : (_shadersOn &&
-                                    _selectedShader.contains(mode));
-                            return PillItem(
-                              label: mode,
-                              isSelected: isSelected,
-                              onTap: () {
-                                if (mode == 'Default') {
-                                  setState(() => _shadersOn = false);
-                                  _setShader('Default');
-                                } else {
-                                  final cleanMode =
-                                      mode.replaceFirst('Mode ', '');
-                                  setState(() {
-                                    _selectedMode = cleanMode;
-                                    _shadersOn = true;
-                                  });
-                                  _applyCurrentShaderMode();
-                                }
-                              },
-                            );
-                          }).toList(),
-                          style: PillStyle.connective,
-                          scrollable: true,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      SizedBox(
-                        width: 60,
-                        child: AnymeXText.semiBold(
-                          'Presets',
-                          style: TextStyle(
-                            color: colors.onSurfaceVariant,
-                            fontSize: 11,
-                          ),
-                        ),
-                      ),
-                      Expanded(
-                        child: AnymeXPills(
-                          items: _presetDefs.map((p) {
-                            return PillItem(
-                              label: p.title,
-                              isSelected: _selectedProfile == p.key,
-                              onTap: () => _selectProfile(p.key),
-                            );
-                          }).toList(),
-                          style: PillStyle.connective,
-                          scrollable: true,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
+              );
+            },
           ),
         ),
       ],
     );
   }
+
+  Widget _buildComparisonBadge(String text) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: _badgeBgColor,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: AnymeXText.semiBold(
+        text,
+        style: const TextStyle(color: Colors.white, fontSize: 12),
+      ),
+    );
+  }
+}
+
+class _BeforeFrameClipper extends CustomClipper<Rect> {
+  final double ratio;
+
+  const _BeforeFrameClipper(this.ratio);
+
+  @override
+  Rect getClip(Size size) =>
+      Rect.fromLTWH(0, 0, size.width * ratio, size.height);
+
+  @override
+  bool shouldReclip(_BeforeFrameClipper oldClipper) =>
+      oldClipper.ratio != ratio;
 }

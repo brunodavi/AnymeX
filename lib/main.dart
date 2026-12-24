@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui';
 
+import 'package:anymex/services/background/anilist_background_sync.dart';
 import 'package:anymex/screens/downloads/controller/download_search_controller.dart';
 import 'package:anymex/widgets/anymex_widgets/anymex_badge.dart';
 import 'package:rhttp/rhttp.dart';
@@ -9,6 +10,7 @@ import 'package:anymex/controllers/cacher/cache_controller.dart';
 import 'package:anymex/screens/downloads/controller/download_controller.dart';
 import 'package:anymex/controllers/discord/discord_rpc.dart';
 import 'package:anymex/controllers/offline/offline_storage_controller.dart';
+import 'package:anymex/controllers/local_library/local_library_controller.dart';
 import 'package:anymex/controllers/service_handler/service_handler.dart';
 import 'package:anymex/controllers/track/track_binding_controller.dart';
 import 'package:anymex/controllers/stats/stats_tracker.dart';
@@ -17,30 +19,40 @@ import 'package:anymex/screens/stats/controller/user_stats_controller.dart';
 import 'package:anymex/controllers/services/anilist/anilist_auth.dart';
 import 'package:anymex/controllers/services/anilist/anilist_data.dart';
 import 'package:anymex/controllers/services/mal/mal_service.dart';
+import 'package:anymex/controllers/services/offline/offline_media_service.dart';
 import 'package:anymex/controllers/services/simkl/simkl_service.dart';
 import 'package:anymex/controllers/services/storage/storage_manager_service.dart';
 import 'package:anymex/controllers/services/community_service.dart';
 import 'package:anymex/controllers/settings/settings.dart';
 import 'package:anymex/controllers/source/source_controller.dart';
 import 'package:anymex/controllers/sync/gist_sync_controller.dart';
+import 'package:anymex/controllers/sync/cloud/cloud_sync_controller.dart';
 import 'package:anymex/controllers/theme.dart';
 import 'package:anymex/controllers/ui/greeting.dart';
+import 'package:anymex/database/data_keys/keys.dart';
 import 'package:anymex/database/database.dart';
-import 'package:anymex/database/kv_helper.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:anymex/firebase_options.dart';
 import 'package:anymex/screens/anime/home_page.dart';
 import 'package:anymex/screens/anime/widgets/comments/controller/comment_preloader.dart';
 import 'package:anymex/screens/extensions/ExtensionScreen.dart';
 import 'package:anymex/screens/home_page.dart';
+import 'package:anymex/screens/library/controller/library_controller.dart';
 import 'package:anymex/screens/library/my_library.dart';
 import 'package:anymex/screens/library/history_page.dart';
+import 'package:anymex/screens/library/local/local_library_page.dart';
 import 'package:anymex/screens/search/search_view.dart';
+import 'package:anymex/screens/manga/widgets/search_selector.dart';
+import 'package:anymex/utils/function.dart';
+import 'package:anymex/services/shortcuts/global_shortcut_handlers.dart';
+import 'package:anymex/services/shortcuts/shortcut_action.dart';
+import 'package:anymex/services/shortcuts/shortcut_service.dart';
 import 'package:anymex/screens/manga/home_page.dart';
 import 'package:anymex/screens/novel/home_page.dart';
 import 'package:anymex/services/upscale/shader_registry.dart';
 import 'package:anymex/widgets/common/lazy_indexed_stack.dart';
 import 'package:anymex/widgets/common/media_mode_selector.dart';
+import 'package:anymex/widgets/header/header.dart' show showLibrarySortSheet;
 import 'package:anymex/widgets/common/home_continue_button.dart';
 import 'package:anymex/controllers/media_mode_controller.dart';
 import 'package:anymex/services/fcm_service.dart'
@@ -52,6 +64,7 @@ import 'package:anymex/utils/logger.dart';
 import 'package:anymex/utils/notification.dart';
 import 'package:anymex/services/anilist_notification_service.dart';
 import 'package:anymex/screens/notifications/notification_controller.dart';
+import 'package:anymex/services/auto_backup_service.dart';
 import 'package:anymex/utils/deeplink.dart';
 import 'package:anymex/utils/external_font_loader.dart';
 import 'package:anymex/utils/register_protocol/register_protocol.dart';
@@ -122,18 +135,18 @@ void initDeepLinkListener(List<String> args) async {
   if (args.isNotEmpty) {
     for (final arg in args) {
       try {
-        final uri = Uri.parse(arg);
+        final rawArg = arg.trim();
+        if (Deeplink.isMediaFilePath(rawArg) && await File(rawArg).exists()) {
+          Deeplink.handleDeepLink(Uri.file(rawArg));
+          break;
+        }
+        final uri = Uri.parse(rawArg);
         final schemes = {
-          'dar',
-          'anymex',
-          'sugoireads',
-          'mangayomi',
-          'cloudstreamrepo',
-          'sora',
-          'tachiyomi',
-          'aniyomi',
+          ...ExtensionManager.allSupportedSchemes,
           'http',
           'https',
+          'file',
+          'content',
         };
         if (uri.hasScheme && schemes.contains(uri.scheme.toLowerCase())) {
           Deeplink.handleDeepLink(uri);
@@ -147,12 +160,12 @@ void initDeepLinkListener(List<String> args) async {
     final initialUri = await appLinks.getInitialLink();
     if (initialUri != null) Deeplink.handleDeepLink(initialUri);
   } catch (err) {
-    errorSnackBar('Error getting initial deep link: $err');
+    errorSnackBar(Get.context!.l10n.errorGettingInitialDeepLink(err.toString()));
   }
 
   appLinks.uriLinkStream.listen(
     (uri) => Deeplink.handleDeepLink(uri),
-    onError: (err) => errorSnackBar('Error Opening link: $err'),
+    onError: (err) => errorSnackBar(Get.context!.l10n.errorOpeningLink(err.toString())),
   );
 }
 
@@ -198,25 +211,23 @@ void main(List<String> args) async {
 
     if (Platform.isWindows || Platform.isLinux) {
       await safeCall(() {
-        [
-          'dar',
-          'anymex',
-          'sugoireads',
-          'mangayomi',
-          'cloudstreamrepo',
-          'sora',
-          'tachiyomi',
-          'aniyomi'
-        ].forEach(registerProtocolHandler);
+        ExtensionManager.allSupportedSchemes.forEach(registerProtocolHandler);
+        registerMediaFileAssociations();
       }, errorMessage: 'Failed to register protocol handlers');
     }
 
     await safeCall(() => Database().init(),
         errorMessage: 'CRITICAL: Database initialization failed');
+    await safeCall(() => migrateNovelReaderKeys(),
+        errorMessage: 'Failed to migrate novel reader settings');
 
     HttpOverrides.global = MyHttpoverrides();
 
+    await safeCall(() => AnilistBackgroundSync.init(),
+        errorMessage: 'Failed to initialize background sync');
+
     _initializeGetxController();
+    AutoBackupService.instance.init();
 
     await safeCall(() => initDeepLinkListener(args),
         errorMessage: 'Failed to initialize deep link listener');
@@ -266,9 +277,9 @@ void main(List<String> args) async {
                 const Icon(Icons.error_outline_rounded,
                     size: 36, color: Colors.redAccent),
                 const SizedBox(height: 12),
-                const Text(
-                  'Something went wrong',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                Text(
+                  Get.context!.l10n.errorGeneric,
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
                 ),
                 const SizedBox(height: 8),
                 TextButton(
@@ -276,7 +287,7 @@ void main(List<String> args) async {
                     Clipboard.setData(
                         ClipboardData(text: details.exceptionAsString()));
                   },
-                  child: const Text('Copy error details'),
+                  child: Text(Get.context!.l10n.copyErrorDetails),
                 ),
               ],
             ),
@@ -306,11 +317,13 @@ void _initializeGetxController() async {
     Get.put(Settings());
     Get.put(LocaleController());
     Get.put(OfflineStorageController());
+    Get.put(LocalLibraryController(), permanent: true);
     Get.put(AnilistAuth());
     Get.put(CommunityService());
     Get.put(AnilistData());
     Get.put(SimklService());
     Get.put(MalService());
+    Get.put(OfflineMediaService());
     Get.put(DiscordRPCController());
     if (!Get.isRegistered<SourceController>()) {
       Get.put(SourceController());
@@ -322,12 +335,14 @@ void _initializeGetxController() async {
     Get.put(CommentPreloader());
     Get.put(WatchiumService(), permanent: true);
     Get.put(GistSyncController(), permanent: true);
+    Get.put(CloudSyncController(), permanent: true);
     Get.put(DownloadController(), permanent: true);
     Get.put(PlaylistCastController(), permanent: true);
     Get.put(NotificationService(), permanent: true);
     Get.put(AnilistNotificationService(), permanent: true);
     Get.put(NotificationController(), permanent: true);
     Get.put(StatsTracker());
+    Get.put(ShortcutService(), permanent: true);
     Get.lazyPut(() => CacheController());
     Get.lazyPut(() => MediaModeController());
     Get.lazyPut(() => DownloadSearchController());
@@ -350,33 +365,40 @@ class _MainAppState extends State<MainApp> {
 
   late FocusNode focusNode;
 
+  VoidCallback? _unregisterShortcuts;
+
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
-    if (event is KeyDownEvent &&
-        event.logicalKey == LogicalKeyboardKey.escape) {
-      if (_isFullScreen) {
-        AnymeXTitleBar.setFullScreen(false);
-      } else {
-        BuildContext escapeContext = Get.context!;
-        if (Navigator.of(escapeContext).canPop()) {
-          Navigator.pop(escapeContext);
-        }
-      }
-      return KeyEventResult.handled;
-    } else if (event is KeyDownEvent &&
-        event.logicalKey == LogicalKeyboardKey.f11) {
-      AnymeXTitleBar.toggleFullScreen();
-      return KeyEventResult.handled;
-    } else if (event is KeyDownEvent &&
-        event.logicalKey == LogicalKeyboardKey.enter) {
-      final isAltPressed = HardwareKeyboard.instance.logicalKeysPressed
-              .contains(LogicalKeyboardKey.altLeft) ||
-          HardwareKeyboard.instance.logicalKeysPressed
-              .contains(LogicalKeyboardKey.altRight);
-      if (isAltPressed) {
-        AnymeXTitleBar.toggleFullScreen();
-      }
-      return KeyEventResult.handled;
+    final shortcuts = ShortcutService.maybe;
+
+    if (shortcuts != null) {
+      final result = shortcuts.handle(event, ShortcutScope.global);
+      if (result == KeyEventResult.handled) return result;
     }
+
+    if (shortcuts == null || !shortcuts.enabled.value) {
+      if (event is KeyDownEvent &&
+          event.logicalKey == LogicalKeyboardKey.escape) {
+        if (_isFullScreen) {
+          AnymeXTitleBar.setFullScreen(false);
+        } else {
+          BuildContext escapeContext = Get.context!;
+          if (Navigator.of(escapeContext).canPop()) {
+            Navigator.pop(escapeContext);
+          }
+        }
+        return KeyEventResult.handled;
+      } else if (event is KeyDownEvent &&
+          event.logicalKey == LogicalKeyboardKey.f11) {
+        AnymeXTitleBar.toggleFullScreen();
+        return KeyEventResult.handled;
+      } else if (event is KeyDownEvent &&
+          event.logicalKey == LogicalKeyboardKey.enter &&
+          HardwareKeyboard.instance.isAltPressed) {
+        AnymeXTitleBar.toggleFullScreen();
+        return KeyEventResult.handled;
+      }
+    }
+
     return KeyEventResult.ignored;
   }
 
@@ -388,6 +410,7 @@ class _MainAppState extends State<MainApp> {
         .addListener(() => _isFullScreen = AnymeXTitleBar.isFullScreen.value);
 
     focusNode = FocusNode();
+    _unregisterShortcuts = registerGlobalShortcutHandlers();
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
@@ -402,7 +425,15 @@ class _MainAppState extends State<MainApp> {
         for (final path in assetImages) {
           precacheImage(AssetImage(path), context);
         }
-        final customBg = Get.find<Settings>().liquidBackgroundPath;
+        var customBg = Get.find<Settings>().liquidBackgroundPath;
+        // The stored path may be stale (the file was deleted), so only
+        // precache when the file actually exists.
+        if (customBg.isNotEmpty && !File(customBg).existsSync()) {
+          // The recorded background no longer exists on disk; stop
+          // referencing it and fall back to the default image.
+          Get.find<Settings>().liquidBackgroundPath = '';
+          customBg = '';
+        }
         if (customBg.isNotEmpty) {
           precacheImage(FileImage(File(customBg)), context);
         }
@@ -428,6 +459,7 @@ class _MainAppState extends State<MainApp> {
   @override
   void dispose() {
     Logger.dispose();
+    _unregisterShortcuts?.call();
     focusNode.dispose();
     super.dispose();
   }
@@ -455,7 +487,7 @@ class _MainAppState extends State<MainApp> {
               _showMainApp ? const FilterScreen() : const AnymeXSplashScreen(),
           builder: (context, child) {
             if (child == null) return const SizedBox.shrink();
-            final isDesktop = Platform.isWindows;
+            final isDesktop = AnymeXTitleBar.isSupported;
             final userScale = themeCtrl.fontScale;
             final isDefaultScale = (userScale - 1.0).abs() < 0.001;
 
@@ -477,7 +509,21 @@ class _MainAppState extends State<MainApp> {
             final content = isDesktop
                 ? Stack(
                     children: [
-                      RepaintBoundary(child: child),
+                      ValueListenableBuilder<bool>(
+                        valueListenable: AnymeXTitleBar.isFullScreen,
+                        builder: (context, isFullScreen, bodyChild) {
+                          final mq = MediaQuery.of(context);
+                          return MediaQuery(
+                            data: mq.copyWith(
+                              padding: mq.padding.copyWith(
+                                top: isFullScreen ? 0.0 : 40.0,
+                              ),
+                            ),
+                            child: bodyChild!,
+                          );
+                        },
+                        child: RepaintBoundary(child: child),
+                      ),
                       Positioned(
                         top: 0,
                         left: 0,
@@ -528,14 +574,41 @@ class FilterScreen extends StatefulWidget {
 }
 
 class _FilterScreenState extends State<FilterScreen> {
+  static const Duration _doubleTapWindow = Duration(milliseconds: 350);
+
   int _selectedIndex = 1;
   int _mobileSelectedIndex = 0;
+  int? _lastDesktopTapIndex;
+  DateTime? _lastDesktopTapTime;
+  int? _lastMobileTapIndex;
+  DateTime? _lastMobileTapTime;
 
   @override
   void initState() {
     super.initState();
-    _mobileSelectedIndex = 0;
-    _selectedIndex = 1;
+    final settings = Get.find<Settings>();
+    final tabs = _getNavTabs(Get.find<ServiceHandler>(), settings);
+    final defaultIdx = tabs.indexOf(settings.defaultHomeTab);
+    final initialIdx = defaultIdx >= 0 ? defaultIdx : 0;
+    _mobileSelectedIndex = initialIdx;
+    _selectedIndex = initialIdx + 1;
+
+    _unregisterShortcuts = ShortcutService.maybe?.registerHandlers({
+      'nav.home': () => _goToTab('Home'),
+      'nav.discover': () => _goToTab('Discover'),
+      'nav.anime': () => _goToTab('Anime'),
+      'nav.manga': () => _goToTab('Manga'),
+      'nav.novel': () => _goToTab('Novel'),
+      'nav.library': () => _goToTab('Library'),
+      'nav.history': () => _goToTab('History'),
+      'nav.stats': () => _goToTab('Stats'),
+      'nav.extensions': () => _goToTab('Extensions'),
+      'nav.search': () => _handleTabDoubleTap('Home'),
+      'library.search': _openLibrarySearch,
+      'library.sortOptions': _openLibrarySortOptions,
+      'library.openLocal': _openLocalLibrary,
+      'history.search': _openHistorySearch,
+    });
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final settings = Get.find<Settings>();
@@ -545,6 +618,84 @@ class _FilterScreenState extends State<FilterScreen> {
     });
   }
 
+  VoidCallback? _unregisterShortcuts;
+
+  void _goToTab(String tabKey) {
+    final tabs = _getNavTabs(Get.find<ServiceHandler>(), Get.find<Settings>());
+    final i = tabs.indexOf(tabKey);
+    if (i == -1) return;
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    setState(() {
+      _selectedIndex = i + 1;
+      _mobileSelectedIndex = i;
+    });
+  }
+
+  void _openLibrarySearch() {
+    _openTabOrPageAndRun<LibraryController>(
+      'Library',
+      () => const MyLibrary(),
+      (library) {
+        if (!library.isSearchActive.value) library.toggleSearch();
+      },
+    );
+  }
+
+  void _openLibrarySortOptions() {
+    _openTabOrPageAndRun<LibraryController>(
+      'Library',
+      () => const MyLibrary(),
+      (library) => showLibrarySortSheet(Get.context ?? context, library),
+    );
+  }
+
+  void _openLocalLibrary() {
+    final type = Get.isRegistered<LibraryController>()
+        ? Get.find<LibraryController>().type.value
+        : Get.find<MediaModeController>().mode;
+    navigate(() => LocalLibraryPage(initialType: type));
+  }
+
+  void _openHistorySearch() {
+    _openTabOrPageAndRun<HistorySearchController>(
+      'History',
+      () => const AnymeXHistoryPage(),
+      (history) {
+        if (!history.isSearchActive.value) history.toggleSearch();
+      },
+    );
+  }
+
+  void _openTabOrPageAndRun<T>(
+    String tabKey,
+    Widget Function() pageBuilder,
+    void Function(T) action,
+  ) {
+    final tabs = _getNavTabs(Get.find<ServiceHandler>(), Get.find<Settings>());
+    if (tabs.contains(tabKey)) {
+      _goToTab(tabKey);
+    } else {
+      navigate(pageBuilder);
+    }
+    _runWhenRegistered<T>(action);
+  }
+
+  void _runWhenRegistered<T>(
+    void Function(T) action, {
+    int remainingFrames = 15,
+  }) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (Get.isRegistered<T>()) {
+        action(Get.find<T>());
+        return;
+      }
+      if (remainingFrames <= 0) return;
+      _runWhenRegistered<T>(action, remainingFrames: remainingFrames - 1);
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
   void _checkVersionChangelog(BuildContext context) async {
     final info = await PackageInfo.fromPlatform();
     final current = '${info.version}+${info.buildNumber}';
@@ -552,19 +703,93 @@ class _FilterScreenState extends State<FilterScreen> {
         KvHelper.get<String>('last_seen_app_version', defaultVal: '');
     if (lastSeen.isNotEmpty && lastSeen != current) {
       if (context.mounted) {
-        snackBar('Updated to v$current', title: "What's New");
+        snackBar(Get.context!.l10n.updatedToV(current.toString()), title: Get.context!.l10n.whatSNew);
       }
     }
     KvHelper.set('last_seen_app_version', current);
   }
 
+  bool _handleTabDoubleTap(String tabKey) {
+    switch (tabKey) {
+      case 'Home':
+      case 'Discover':
+        showMediaSearchPickerSheet(context, autoFocus: true);
+        return true;
+      case 'Anime':
+        navigate(() => const SearchPage(
+              searchTerm: '',
+              isManga: false,
+              type: ItemType.anime,
+              autoFocus: true,
+            ));
+        return true;
+      case 'Manga':
+        navigate(() => const SearchPage(
+              searchTerm: '',
+              isManga: true,
+              type: ItemType.manga,
+              autoFocus: true,
+            ));
+        return true;
+      case 'Novel':
+        navigate(() => const SearchPage(
+              searchTerm: '',
+              isManga: false,
+              type: ItemType.novel,
+              autoFocus: true,
+            ));
+        return true;
+      default:
+        return false;
+    }
+  }
+
   void _onItemTapped(int index) {
+    final now = DateTime.now();
+    final isDoubleTap = _lastDesktopTapIndex == index &&
+        _lastDesktopTapTime != null &&
+        now.difference(_lastDesktopTapTime!) <= _doubleTapWindow;
+
+    if (isDoubleTap) {
+      _lastDesktopTapIndex = null;
+      _lastDesktopTapTime = null;
+      final authService = Get.find<ServiceHandler>();
+      final settings = Get.find<Settings>();
+      final navTabs = _getNavTabs(authService, settings);
+      final tabIdx = index - 1;
+      if (tabIdx >= 0 && tabIdx < navTabs.length) {
+        if (_handleTabDoubleTap(navTabs[tabIdx])) return;
+      }
+    } else {
+      _lastDesktopTapIndex = index;
+      _lastDesktopTapTime = now;
+    }
+
     setState(() {
       _selectedIndex = index;
     });
   }
 
   void _onMobileItemTapped(int index) {
+    final now = DateTime.now();
+    final isDoubleTap = _lastMobileTapIndex == index &&
+        _lastMobileTapTime != null &&
+        now.difference(_lastMobileTapTime!) <= _doubleTapWindow;
+
+    if (isDoubleTap) {
+      _lastMobileTapIndex = null;
+      _lastMobileTapTime = null;
+      final authService = Get.find<ServiceHandler>();
+      final settings = Get.find<Settings>();
+      final navTabs = _getNavTabs(authService, settings);
+      if (index >= 0 && index < navTabs.length) {
+        if (_handleTabDoubleTap(navTabs[index])) return;
+      }
+    } else {
+      _lastMobileTapIndex = index;
+      _lastMobileTapTime = now;
+    }
+
     if (_mobileSelectedIndex == index) {
       PrimaryScrollController.maybeOf(context)?.animateTo(
         0,
@@ -621,7 +846,7 @@ class _FilterScreenState extends State<FilterScreen> {
     if (tabKey == 'Home') {
       if (!isDesktop &&
           settings.showHomeContinueWatching.value &&
-          mediaModeController.animeHistory.isNotEmpty) {
+          mediaModeController.continueWatchingAnime.isNotEmpty) {
         subWidget = const HomeContinueWatchingBar();
       }
     } else if (!settings.useLegacyNavbar) {
@@ -750,6 +975,7 @@ class _FilterScreenState extends State<FilterScreen> {
 
   @override
   void dispose() {
+    _unregisterShortcuts?.call();
     Logger.dispose();
     super.dispose();
   }

@@ -94,7 +94,7 @@ class TopControls extends StatelessWidget {
       child: Padding(
         padding: EdgeInsets.symmetric(
           horizontal: isDesktop ? 32 : 20,
-          vertical: isDesktop ? 24 : 8,
+          vertical: isDesktop ? 10 : 8,
         ),
         child: isDesktop ? _buildLayout(theme) : _buildMobileLayout(theme),
       ),
@@ -132,7 +132,7 @@ class TopControls extends StatelessWidget {
                       child: AnymeXText(
                         controller.currentEpisode.value.title ??
                             controller.itemName ??
-                            'Unknown Title',
+                            Get.context!.l10n.unknownTitle,
                         style: theme.textTheme.titleSmall?.copyWith(
                           color: Get.isDarkMode
                               ? theme.colorScheme.onSurface
@@ -189,7 +189,7 @@ class TopControls extends StatelessWidget {
                         ),
                         child: AnymeXText(
                           controller.currentEpisode.value.number == "Offline"
-                              ? "Offline"
+                              ? Get.context!.l10n.offlineLabel
                               : "Episode ${controller.currentEpisode.value.number}",
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: isDark
@@ -272,7 +272,7 @@ class TopControls extends StatelessWidget {
                             child: AnymeXText(
                               controller.currentEpisode.value.title ??
                                   controller.itemName ??
-                                  'Unknown Title',
+                                  Get.context!.l10n.unknownTitle,
                               style: theme.textTheme.titleMedium?.copyWith(
                                 color: Get.isDarkMode
                                     ? theme.colorScheme.onSurface
@@ -329,7 +329,7 @@ class TopControls extends StatelessWidget {
                               child: AnymeXText(
                                 controller.currentEpisode.value.number ==
                                         "Offline"
-                                    ? "Offline"
+                                    ? Get.context!.l10n.offlineLabel
                                     : "Episode ${controller.currentEpisode.value.number}",
                                 style: theme.textTheme.bodyMedium?.copyWith(
                                   color: isDark
@@ -411,7 +411,7 @@ class TopControls extends StatelessWidget {
     );
     final titleText = controller.currentEpisode.value.title ??
         controller.itemName ??
-        'Unknown Title';
+        Get.context!.l10n.unknownTitle;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -440,6 +440,19 @@ class TopControls extends StatelessWidget {
                 compact: true,
               ),
               const SizedBox(width: 8),
+              if (Platform.isIOS && controller.isNativePlayer)
+                Obx(() => controller.isAirplayAvailable.value
+                    ? Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: ControlButton(
+                          icon: Icons.airplay_rounded,
+                          onPressed: () => controller.showAirPlayPicker(),
+                          tooltip: controller.airPlayDeviceName.value ?? 'AirPlay',
+                          isPrimary: controller.isAirplayConnected.value,
+                          compact: true,
+                        ),
+                      )
+                    : const SizedBox.shrink()),
               if (Platform.isAndroid || Platform.isIOS)
                 ControlButton(
                   icon: Icons.picture_in_picture_rounded,
@@ -507,7 +520,7 @@ class TopControls extends StatelessWidget {
                   ),
                   child: AnymeXText(
                     controller.currentEpisode.value.number == "Offline"
-                        ? "Offline"
+                        ? Get.context!.l10n.offlineLabel
                         : "Episode ${controller.currentEpisode.value.number}",
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: isDark

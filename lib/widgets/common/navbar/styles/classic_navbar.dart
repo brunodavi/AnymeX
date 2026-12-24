@@ -1,3 +1,4 @@
+import 'package:anymex/l10n/l10n_extension.dart';
 import 'dart:ui';
 import 'package:anymex/controllers/settings/methods.dart';
 import 'package:anymex/controllers/settings/settings.dart';
@@ -17,7 +18,7 @@ class ClassicNavBarStyle extends NavBarStyleDef {
   String get displayName => 'Classic';
 
   @override
-  String get description => 'Pill indicator with icon and label';
+  String get description => Get.context!.l10n.navbarClassicDesc;
 
   @override
   Widget buildNavBar(BuildContext context, NavBarProps props) {
@@ -258,15 +259,15 @@ class _ClassicNavBarState extends State<_ClassicNavBar>
                       builder: (context, _) {
                         final pos = _indicatorPosition.value;
                         return Positioned(
-                          left: pos * itemWidth + 3,
-                          top: 3,
+                          left: pos * itemWidth + 4,
+                          top: 4,
                           child: AnimatedContainer(
                             duration: const Duration(milliseconds: 200),
-                            width: itemWidth - 6,
-                            height: 52,
+                            width: itemWidth - 8,
+                            height: 50,
                             decoration: BoxDecoration(
                               borderRadius:
-                                  BorderRadius.circular(28.multiplyRadius()),
+                                  BorderRadius.circular(25.multiplyRadius()),
                               color: theme.colorScheme.primary
                                   .opaque(0.14, iReallyMeanIt: true),
                               border: Border.all(

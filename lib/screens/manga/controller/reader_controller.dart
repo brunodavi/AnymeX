@@ -11,9 +11,12 @@ import 'package:anymex/controllers/service_handler/service_handler.dart';
 import 'package:anymex/controllers/track/track_binding_controller.dart';
 import 'package:anymex/controllers/source/source_controller.dart';
 import 'package:anymex/controllers/sync/gist_sync_controller.dart';
+import 'package:anymex/controllers/sync/cloud/cloud_sync_controller.dart';
 import 'package:anymex/database/data_keys/keys.dart';
 import 'package:anymex/database/isar_models/chapter.dart';
 import 'package:anymex/models/Media/media.dart';
+import 'package:anymex/screens/anime/widgets/rate_and_complete_dialog.dart';
+import 'package:anymex/services/local_library/local_archive_service.dart';
 import 'package:anymex/services/volume_key_handler.dart';
 import 'package:anymex/utils/logger.dart';
 import 'package:anymex/utils/extension_utils.dart';
@@ -75,8 +78,8 @@ enum DualPageMode {
   @override
   String toString() => switch (this) {
         DualPageMode.off => 'Off',
-        DualPageMode.auto => 'Auto (Landscape)',
-        DualPageMode.force => 'Force (Always)',
+        DualPageMode.auto => Get.context!.l10n.orientationAutoLandscape,
+        DualPageMode.force => Get.context!.l10n.forceAlways,
       };
 }
 
@@ -105,6 +108,7 @@ class ReaderController extends GetxController with WidgetsBindingObserver {
   final Rxn<Chapter> currentChapter = Rxn();
   final Rxn<Chapter> savedChapter = Rxn();
   final RxList<PageUrl> pageList = RxList();
+  final RxString activeMusicKey = ''.obs;
   final RxList<ReaderPage> spreads = RxList();
   late ServicesType serviceHandler;
   final bool shouldTrack;
@@ -119,11 +123,11 @@ class ReaderController extends GetxController with WidgetsBindingObserver {
     final c = ReaderController(shouldTrack: false, isPreview: true);
     c.media = Media(
       id: '0',
-      title: 'Attack on Titan',
+      title: Get.context!.l10n.attackOnTitan,
       poster: '',
       serviceType: ServicesType.anilist,
     );
-    c.chapterList = [Chapter(number: 138), Chapter(number: 139, title: 'Freedom', totalPages: 24)];
+    c.chapterList = [Chapter(number: 138), Chapter(number: 139, title: Get.context!.l10n.freedom, totalPages: 24)];
     c.currentChapter.value = c.chapterList.last;
     c.pageList.value = List.generate(24, (_) => PageUrl(''));
     c.currentPageIndex.value = 6;
@@ -178,12 +182,17 @@ class ReaderController extends GetxController with WidgetsBindingObserver {
   final RxBool volumeKeysEnabled = false.obs;
   final RxBool invertVolumeKeys = false.obs;
   final RxBool autoScrollEnabled = false.obs;
+  final RxBool showAutoScrollControls = false.obs;
   final RxDouble autoScrollSpeed = 3.0.obs;
   Timer? _autoScrollTimer;
   Timer? _autoScrollResumeTimer;
   Timer? _positionDebounceTimer;
   static const Duration _autoScrollResumeDebounce = Duration(milliseconds: 300);
   final RxBool showControls = true.obs;
+  final RxBool showChapters = false.obs;
+  final RxBool showSettings = false.obs;
+  final RxBool preferChaptersSheet = false.obs;
+  final RxBool preferSettingsSheet = false.obs;
   final Rx<LoadingState> loadingState = LoadingState.loading.obs;
   final RxString errorMessage = ''.obs;
   final Map<int, double> imageHeights = {};
@@ -193,6 +202,8 @@ class ReaderController extends GetxController with WidgetsBindingObserver {
   final RxBool colorFilterEnabled = false.obs;
   final RxInt colorFilterValue = 0x00000000.obs;
   final RxInt colorFilterMode = 0.obs;
+  final RxBool enhanceColorsEnabled = false.obs;
+  final RxString enhanceColorsProfile = 'manhwa'.obs;
   final RxBool grayscaleEnabled = false.obs;
   final RxBool invertColorsEnabled = false.obs;
   final RxInt readerTheme = 1.obs;
@@ -201,6 +212,13 @@ class ReaderController extends GetxController with WidgetsBindingObserver {
   final RxBool longPressPageActionsEnabled = true.obs;
   final RxBool autoWebtoonMode = false.obs;
   final RxBool navigateByNumber = false.obs;
+  bool _wasAlreadyCompletedAndRated = false;
+  final Set<int> _trackedCompletedChapters = {};
+  Future<dynamic>? _routeCompleted;
+
+  void attachRouteCompletion(Future<dynamic>? routeCompleted) {
+    _routeCompleted = routeCompleted;
+  }
   final RxBool displayRefreshEnabled = false.obs;
   final RxInt displayRefreshDurationMs = 200.obs;
   final RxInt displayRefreshInterval = 1.obs;
@@ -289,25 +307,34 @@ class ReaderController extends GetxController with WidgetsBindingObserver {
     return chapter.number?.toString() ?? '';
   }
 
+  bool _hasLocalChapterSource(Chapter? chapter) {
+    final localPath = chapter?.localPath;
+    if (localPath == null || localPath.isEmpty) return false;
+    return Directory(localPath).existsSync() ||
+        (File(localPath).existsSync() &&
+            LocalArchiveService.isMangaArchive(localPath));
+  }
+
   Future<List<PageUrl>> _fetchChapterPages(Chapter chapter) async {
-    if (chapter.localPath != null &&
-        Directory(chapter.localPath!).existsSync()) {
-      final dir = Directory(chapter.localPath!);
-      final files = dir
-          .listSync()
-          .whereType<File>()
-          .where((f) =>
-              f.path.endsWith('.jpg') ||
-              f.path.endsWith('.jpeg') ||
-              f.path.endsWith('.png') ||
-              f.path.endsWith('.webp'))
-          .toList();
-      files.sort((a, b) => a.path.compareTo(b.path));
-      return files.map((f) => PageUrl(f.path)).toList();
-    } else if (chapter.link != null &&
+    final localPath = chapter.localPath;
+    if (localPath != null && localPath.isNotEmpty) {
+      if (Directory(localPath).existsSync()) {
+        final paths =
+            LocalArchiveService.listSortedImagesInDirectory(localPath);
+        return paths.map((imgPath) => PageUrl(imgPath)).toList();
+      }
+      if (File(localPath).existsSync() &&
+          LocalArchiveService.isMangaArchive(localPath)) {
+        final extracted =
+            await LocalArchiveService.extractMangaArchiveToTemp(localPath);
+        return extracted.map((imgPath) => PageUrl(imgPath)).toList();
+      }
+    }
+    final activeSource = sourceController.activeMangaSource.value;
+    if (chapter.link != null &&
         chapter.link!.isNotEmpty &&
-        sourceController.activeMangaSource.value != null) {
-      return await sourceController.activeMangaSource.value!.methods
+        activeSource != null) {
+      return await activeSource.methods
           .getPageList(DEpisode(episodeNumber: '1', url: chapter.link!));
     }
     return [];
@@ -466,22 +493,21 @@ class ReaderController extends GetxController with WidgetsBindingObserver {
     _performSave(reason: 'Page opened');
     _startStatsTimer();
 
-    _rpcWorker = ever(currentChapter, (_) {
-      final totalPages = pageList.isNotEmpty
-          ? pageList.length
-          : (currentChapter.value?.totalPages ?? 1);
+    _rpcWorker = ever(currentChapter, (chapter) {
+      if (chapter == null || !Get.isRegistered<DiscordRPCController>()) return;
       DiscordRPCController.instance.updateMangaPresence(
           manga: media,
-          chapter: currentChapter.value!,
+          chapter: chapter,
           totalChapters: chapterList.length.toString(),
-          currentPage: currentPageIndex.value + 1,
-          totalPages: totalPages);
+          currentPage: 1,
+          totalPages: chapter.totalPages ?? 1);
     });
 
     _pageRpcWorker = ever(currentPageIndex, (index) {
       _rpcPageDebounceTimer?.cancel();
       _rpcPageDebounceTimer = Timer(const Duration(seconds: 10), () {
         if (isClosed || currentChapter.value == null) return;
+        if (!Get.isRegistered<DiscordRPCController>()) return;
         final totalPages = pageList.isNotEmpty
             ? pageList.length
             : (currentChapter.value!.totalPages ?? 1);
@@ -496,6 +522,7 @@ class ReaderController extends GetxController with WidgetsBindingObserver {
     });
 
     ever(readingLayout, (_) => _computeSpreads());
+    ever(currentPageIndex, (_) => _syncActiveMusicKey());
     _loadTapZones();
   }
 
@@ -633,9 +660,11 @@ class ReaderController extends GetxController with WidgetsBindingObserver {
 
     _performFinalSave();
 
-    DiscordRPCController.instance.updateMediaPresence(
-      media: media,
-    );
+    if (Get.isRegistered<DiscordRPCController>()) {
+      DiscordRPCController.instance.updateMediaPresence(
+        media: media,
+      );
+    }
 
     _rpcPageDebounceTimer?.cancel();
     _pageRpcWorker.dispose();
@@ -730,59 +759,154 @@ class ReaderController extends GetxController with WidgetsBindingObserver {
       unawaited(_syncCloudProgressOnExit(chapter));
 
       if (!shouldTrack) return;
-      if (chapter.pageNumber != null &&
-          chapter.totalPages != null &&
-          chapter.number != null &&
-          chapter.totalPages! > 0) {
-        final pageNum = chapter.pageNumber!;
-        final totalPgs = chapter.totalPages!;
-        final isChapterComplete = pageNum >= totalPgs ||
-            pageNum >= totalPgs - 1 ||
-            (pageNum / totalPgs) >= 0.95;
-        if (isChapterComplete) {
-          final int newProgress = chapter.number!.toInt();
-
-          final isExtension = media.serviceType == ServicesType.extensions;
-          if (isExtension) {
-            if (Get.isRegistered<TrackBindingController>() &&
-                Get.find<TrackBindingController>().hasAnyBinding(media.id)) {
-              unawaited(Get.find<TrackBindingController>()
-                  .pushProgress(media.id, newProgress, isAnime: false)
-                  .catchError((e) =>
-                      Logger.i('Extension manga tracking failed: $e')));
-            }
-          } else {
-            final auth = Get.find<ServiceHandler>();
-            final currentItem = auth.mangaList.firstWhereOrNull(
-                (m) => m.id == media.id || m.mediaListId == media.id);
-            final currentStatus = (auth
-                        .onlineService.currentMedia.value.watchingStatus ??
-                    currentItem?.watchingStatus)
-                ?.toUpperCase();
-            final isPlanning =
-                currentStatus == 'PLANNING' || currentStatus == 'PLAN_TO_READ';
-            final isRepeating = currentStatus == 'REPEATING';
-            final targetStatus = isRepeating ? 'REPEATING' : 'CURRENT';
-            final int currentOnlineProgress = int.tryParse(
-                    auth.onlineService.currentMedia.value.episodeCount ??
-                        currentItem?.episodeCount ??
-                        '0') ??
-                0;
-            if (newProgress > currentOnlineProgress ||
-                (isPlanning && newProgress >= 1)) {
-              auth.onlineService.updateListEntry(UpdateListEntryParams(
-                  listId: media.id,
-                  status: targetStatus,
-                  progress: newProgress,
-                  syncIds: [media.idMal],
-                  isAnime: false));
-            }
-          }
-        }
+      final completed = _syncOnlineChapterProgress(chapter);
+      if (completed && chapter.number != null) {
+        final currNum = chapter.number!;
+        final hasNextChapter = chapterList
+            .any((item) => item.number != null && item.number! > currNum);
+        _maybePromptCompletionRating(currNum.toInt(), hasNextChapter);
       }
     } catch (e) {
       Logger.i('Error during final save: ${e.toString()}');
     }
+  }
+
+  bool _syncOnlineChapterProgress(
+    Chapter chapter, {
+    int? pageOverride,
+    int? totalPagesOverride,
+  }) {
+    if (!shouldTrack) return false;
+    final currNum = chapter.number;
+    if (currNum == null) return false;
+
+    final chapterKey = _getChapterKey(chapter);
+    final totalPgs = totalPagesOverride ??
+        chapter.totalPages ??
+        loadedChapterPages[chapterKey]?.length ??
+        (currentChapter.value == chapter ? pageList.length : null) ??
+        0;
+    final pageNum = pageOverride ?? chapter.pageNumber;
+    if (pageNum == null || totalPgs <= 0) return false;
+
+    final isChapterComplete = pageNum >= totalPgs ||
+        pageNum >= totalPgs - 1 ||
+        (pageNum / totalPgs) >= 0.95;
+    if (!isChapterComplete) return false;
+
+    final int newProgress = currNum.toInt();
+    if (!_trackedCompletedChapters.add(newProgress)) {
+      return true;
+    }
+
+    final hasNextChapter = chapterList
+        .any((item) => item.number != null && item.number! > currNum);
+
+    final isExtension = media.serviceType == ServicesType.extensions;
+    if (isExtension) {
+      if (Get.isRegistered<TrackBindingController>() &&
+          Get.find<TrackBindingController>().hasAnyBinding(media.id)) {
+        unawaited(Get.find<TrackBindingController>()
+            .pushProgress(
+              media.id,
+              newProgress,
+              isAnime: false,
+              canMarkComplete: true,
+              hasNextItem: hasNextChapter,
+              mediaStatus: media.status,
+            )
+            .catchError(
+                (e) => Logger.i('Extension manga tracking failed: $e')));
+      }
+      return true;
+    }
+
+    final auth = Get.find<ServiceHandler>();
+    final currentItem = auth.mangaList.firstWhereOrNull(
+        (m) => m.id == media.id || m.mediaListId == media.id);
+    final currentStatus =
+        (auth.onlineService.currentMedia.value.watchingStatus ??
+                currentItem?.watchingStatus)
+            ?.toUpperCase();
+    final isPlanning =
+        currentStatus == 'PLANNING' || currentStatus == 'PLAN_TO_READ';
+    final targetStatus = resolveTrackedListStatus(
+      currentListStatus: currentStatus,
+      progress: newProgress,
+      totalCountRaw: media.totalChapters,
+      fallbackTotalCountRaw: currentItem?.totalEpisodes,
+      mediaStatus: media.status,
+      hasNextItem: hasNextChapter,
+      canMarkComplete: true,
+    );
+    final int currentOnlineProgress = int.tryParse(
+            auth.onlineService.currentMedia.value.episodeCount ??
+                currentItem?.episodeCount ??
+                '0') ??
+        0;
+    if (newProgress > currentOnlineProgress ||
+        (isPlanning && newProgress >= 1) ||
+        (targetStatus == 'COMPLETED' && currentStatus != 'COMPLETED')) {
+      auth.onlineService.updateListEntry(UpdateListEntryParams(
+          listId: media.id,
+          status: targetStatus,
+          progress: newProgress,
+          syncIds: [media.idMal],
+          isAnime: false));
+      if (auth.onlineService.currentMedia.value.id == media.id) {
+        auth.onlineService.currentMedia.value.episodeCount =
+            newProgress.toString();
+        auth.onlineService.currentMedia.value.watchingStatus = targetStatus;
+        auth.onlineService.currentMedia.refresh();
+      }
+      if (Get.isRegistered<TrackBindingController>()) {
+        unawaited(Get.find<TrackBindingController>()
+            .pushExtraBindings(
+              media,
+              newProgress,
+              isAnime: false,
+              status: targetStatus == 'COMPLETED' ? 'COMPLETED' : null,
+              canMarkComplete: true,
+              hasNextItem: hasNextChapter,
+              mediaStatus: media.status,
+            )
+            .catchError((e) => Logger.i('Extra manga tracking failed: $e')));
+      }
+    }
+    return true;
+  }
+
+  void _markTransitionChapterComplete(ReaderPage spread) {
+    if (!spread.isTransition || !spread.isNextTransition) return;
+    final chapter = spread.chapter ?? currentChapter.value;
+    if (chapter == null) return;
+    final key = _getChapterKey(chapter);
+    final total = chapter.totalPages ??
+        loadedChapterPages[key]?.length ??
+        pageList.length;
+    if (total <= 0) return;
+    chapter.totalPages = total;
+    chapter.pageNumber = total;
+    if (currentChapter.value == chapter && currentPageIndex.value < total) {
+      currentPageIndex.value = total;
+    }
+    _syncOnlineChapterProgress(
+      chapter,
+      pageOverride: total,
+      totalPagesOverride: total,
+    );
+  }
+
+  void _maybePromptCompletionRating(int progress, bool hasNextChapter) {
+    if (isPreview) return;
+    RateAndCompleteDialog.maybeScheduleAfterExit(
+      media: media,
+      progress: progress,
+      isAnime: false,
+      hasNextItem: hasNextChapter,
+      alreadyCompletedAndRated: _wasAlreadyCompletedAndRated,
+      routeCompleted: _routeCompleted,
+    );
   }
 
   Future<void> _syncCloudProgressOnExit(Chapter chapter) async {
@@ -803,6 +927,15 @@ class ReaderController extends GetxController with WidgetsBindingObserver {
       chapter: chapter,
       isCompleted: shouldRemove,
     );
+
+    final cloudSync = Get.isRegistered<CloudSyncController>()
+        ? Get.find<CloudSyncController>()
+        : null;
+    if (cloudSync != null &&
+        cloudSync.isConnected.value &&
+        cloudSync.autoSyncOnExit.value) {
+      cloudSync.scheduleAutoSync();
+    }
   }
 
   bool _hasFinishedCurrentMedia(Chapter chapter) {
@@ -875,9 +1008,36 @@ class ReaderController extends GetxController with WidgetsBindingObserver {
     );
   }
 
+  void toggleChapters() {
+    showChapters.value = !showChapters.value;
+  }
+
+  void toggleSettings() {
+    showSettings.value = !showSettings.value;
+  }
+
+  void startAutoScrollMode() {
+    showAutoScrollControls.value = true;
+    if (!autoScrollEnabled.value) {
+      autoScrollEnabled.value = true;
+      _startAutoScroll();
+      savePreferences();
+    }
+  }
+
+  void stopAutoScrollMode() {
+    showAutoScrollControls.value = false;
+    if (autoScrollEnabled.value) {
+      autoScrollEnabled.value = false;
+      _stopAutoScroll();
+      savePreferences();
+    }
+  }
+
   void toggleAutoScroll() {
     autoScrollEnabled.value = !autoScrollEnabled.value;
     if (autoScrollEnabled.value) {
+      showAutoScrollControls.value = true;
       _startAutoScroll();
     } else {
       _stopAutoScroll();
@@ -943,29 +1103,47 @@ class ReaderController extends GetxController with WidgetsBindingObserver {
     }
   }
 
-  void navigateToChapter(int index, {bool initialAtBottom = false}) async {
+  void navigateToChapter(int index,
+      {bool initialAtBottom = false, bool restoreSavedPage = true}) async {
     if (index < 0 || index >= chapterList.length) return;
+
+    _positionDebounceTimer?.cancel();
+    _mouseResetTimer?.cancel();
+    _isNavigating = true;
+    _resetOverscroll();
 
     final oldChapter = currentChapter.value;
     final oldPage = currentPageIndex.value;
+    final oldTotal = oldChapter?.totalPages ??
+        loadedChapterPages[_getChapterKey(oldChapter)]?.length ??
+        pageList.length;
 
     Future.microtask(() {
       _performSave(
           reason: 'Chapter navigation',
           manualChapter: oldChapter,
           manualPage: oldPage);
+      if (oldChapter != null) {
+        _syncOnlineChapterProgress(
+          oldChapter,
+          pageOverride: oldPage,
+          totalPagesOverride: oldTotal,
+        );
+      }
     });
 
     currentChapter.value = chapterList[index];
     currentPageIndex.value = initialAtBottom ? 999999 : 1;
 
     final chapter = currentChapter.value;
-    final hasLocal = chapter?.localPath != null &&
-        Directory(chapter!.localPath!).existsSync();
+    final hasLocal = _hasLocalChapterSource(chapter);
     final hasLink = chapter?.link != null && chapter!.link!.isNotEmpty;
-    if (hasLocal || hasLink) {
-      await fetchImages(chapter.link ?? chapter.localPath ?? '',
-          initialAtBottom: initialAtBottom);
+    if (chapter != null && (hasLocal || hasLink)) {
+      await fetchImages(
+        chapter.link ?? chapter.localPath ?? '',
+        initialAtBottom: initialAtBottom,
+        restoreSavedPage: restoreSavedPage,
+      );
     } else {
       _isNavigating = false;
     }
@@ -1003,6 +1181,39 @@ class ReaderController extends GetxController with WidgetsBindingObserver {
     _setupScrollListener();
   }
 
+  void _syncActiveMusicKey() {
+    final idx = currentPageIndex.value - 1;
+    if (idx >= 0 && idx < pageList.length) {
+      final key = pageList[idx].musicKey ?? '';
+      if (activeMusicKey.value != key) {
+        activeMusicKey.value = key;
+      }
+    } else if (activeMusicKey.value.isNotEmpty) {
+      activeMusicKey.value = '';
+    }
+  }
+
+  void _applySourceReadingMode() {
+    final mode = media.readingMode?.trim().toLowerCase();
+    if (mode == null || mode.isEmpty) return;
+    if (mode.contains('webtoon') ||
+        mode.contains('continuous') ||
+        mode.contains('vertical')) {
+      readingLayout.value = MangaPageViewMode.continuous;
+      readingDirection.value = MangaPageViewDirection.down;
+    } else if (mode.contains('right_to_left') ||
+        mode.contains('rtl') ||
+        mode == 'manga') {
+      readingLayout.value = MangaPageViewMode.paged;
+      readingDirection.value = MangaPageViewDirection.left;
+    } else if (mode.contains('left_to_right') ||
+        mode.contains('ltr') ||
+        mode.contains('single')) {
+      readingLayout.value = MangaPageViewMode.paged;
+      readingDirection.value = MangaPageViewDirection.right;
+    }
+  }
+
   void _getPreferences() {
     readingLayout.value =
         MangaPageViewMode.values[ReaderKeys.readingLayout.get<int>(0)];
@@ -1029,6 +1240,8 @@ class ReaderController extends GetxController with WidgetsBindingObserver {
     final modeIndex = ReaderKeys.readingLayout.get<int?>();
     if (modeIndex != null) {
       readingLayout.value = MangaPageViewMode.values[modeIndex];
+    } else {
+      _applySourceReadingMode();
     }
 
     customBrightnessEnabled.value =
@@ -1037,6 +1250,10 @@ class ReaderController extends GetxController with WidgetsBindingObserver {
     colorFilterEnabled.value = ReaderKeys.colorFilterEnabled.get<bool>(false);
     colorFilterValue.value = ReaderKeys.colorFilterValue.get<int>(0);
     colorFilterMode.value = ReaderKeys.colorFilterMode.get<int>(0);
+    enhanceColorsEnabled.value =
+        ReaderKeys.enhanceColorsEnabled.get<bool>(false);
+    enhanceColorsProfile.value =
+        ReaderKeys.enhanceColorsProfile.get<String>('manhwa');
     grayscaleEnabled.value = ReaderKeys.grayscaleEnabled.get<bool>(false);
     invertColorsEnabled.value = ReaderKeys.invertColorsEnabled.get<bool>(false);
     readerTheme.value = ReaderKeys.readerTheme.get<int>(1);
@@ -1104,6 +1321,8 @@ class ReaderController extends GetxController with WidgetsBindingObserver {
     ReaderKeys.colorFilterEnabled.set(colorFilterEnabled.value);
     ReaderKeys.colorFilterValue.set(colorFilterValue.value);
     ReaderKeys.colorFilterMode.set(colorFilterMode.value);
+    ReaderKeys.enhanceColorsEnabled.set(enhanceColorsEnabled.value);
+    ReaderKeys.enhanceColorsProfile.set(enhanceColorsProfile.value);
     ReaderKeys.grayscaleEnabled.set(grayscaleEnabled.value);
     ReaderKeys.invertColorsEnabled.set(invertColorsEnabled.value);
     ReaderKeys.readerTheme.set(readerTheme.value);
@@ -1159,7 +1378,7 @@ class ReaderController extends GetxController with WidgetsBindingObserver {
             _isNavigating = true;
             snackBar(
               title: Get.context!.l10n.lastChapter,
-              "There are no more chapters.",
+              Get.context!.l10n.noMoreChapters,
             );
             Future.delayed(
                 const Duration(seconds: 2), () => _isNavigating = false);
@@ -1179,7 +1398,7 @@ class ReaderController extends GetxController with WidgetsBindingObserver {
             _isNavigating = true;
             snackBar(
               title: Get.context!.l10n.firstChapter,
-              "This is the first chapter.",
+              Get.context!.l10n.thisIsFirstChapter,
             );
             Future.delayed(
                 const Duration(seconds: 2), () => _isNavigating = false);
@@ -1426,7 +1645,10 @@ class ReaderController extends GetxController with WidgetsBindingObserver {
       }
 
       final spread = spreads[index];
-      if (spread.isTransition) return;
+      if (spread.isTransition) {
+        _markTransitionChapterComplete(spread);
+        return;
+      }
 
       final activeChapter = spread.chapter;
       if (activeChapter == null) return;
@@ -1465,6 +1687,11 @@ class ReaderController extends GetxController with WidgetsBindingObserver {
           manualPage: oldTotal,
           syncToCloud: false,
         );
+        _syncOnlineChapterProgress(
+          oldChapter,
+          pageOverride: oldTotal,
+          totalPagesOverride: oldTotal,
+        );
       }
       currentChapter.value = activeChapter;
       _syncAvailability();
@@ -1472,12 +1699,14 @@ class ReaderController extends GetxController with WidgetsBindingObserver {
       final totalPages = pageList.isNotEmpty
           ? pageList.length
           : (activeChapter.totalPages ?? 1);
-      DiscordRPCController.instance.updateMangaPresence(
-          manga: media,
-          chapter: activeChapter,
-          totalChapters: chapterList.length.toString(),
-          currentPage: currentPageIndex.value + 1,
-          totalPages: totalPages);
+      if (Get.isRegistered<DiscordRPCController>()) {
+        DiscordRPCController.instance.updateMangaPresence(
+            manga: media,
+            chapter: activeChapter,
+            totalChapters: chapterList.length.toString(),
+            currentPage: currentPageIndex.value + 1,
+            totalPages: totalPages);
+      }
     }
 
     if (activePages.isNotEmpty &&
@@ -1489,9 +1718,14 @@ class ReaderController extends GetxController with WidgetsBindingObserver {
 
     if (chapterPageIndex != currentPageIndex.value) {
       currentPageIndex.value = chapterPageIndex;
-      _safelyUpdateChapterPageNumber(chapterPageIndex);
-      _safelyUpdateTotalPages(activeTotalPages);
     }
+    _safelyUpdateChapterPageNumber(chapterPageIndex);
+    _safelyUpdateTotalPages(activeTotalPages);
+    _syncOnlineChapterProgress(
+      activeChapter,
+      pageOverride: chapterPageIndex,
+      totalPagesOverride: activeTotalPages,
+    );
   }
 
   void onPageChanged(int index) {
@@ -1505,7 +1739,10 @@ class ReaderController extends GetxController with WidgetsBindingObserver {
     }
 
     final spread = spreads[index];
-    if (spread.isTransition) return;
+    if (spread.isTransition) {
+      _markTransitionChapterComplete(spread);
+      return;
+    }
 
     final activeChapter = spread.chapter;
     if (activeChapter == null) return;
@@ -1536,6 +1773,12 @@ class ReaderController extends GetxController with WidgetsBindingObserver {
 
   Future<void> init(Media data, List<Chapter> chList, Chapter curCh) async {
     media = data;
+    _wasAlreadyCompletedAndRated = shouldTrack
+        ? RateAndCompleteDialog.isAlreadyCompletedAndRated(
+            data,
+            isAnime: false,
+          )
+        : false;
     final sortedList = List<Chapter>.from(chList);
     sortedList.sort((a, b) {
       final aNum = a.number ?? 0.0;
@@ -1564,15 +1807,16 @@ class ReaderController extends GetxController with WidgetsBindingObserver {
     final totalPages = pageList.isNotEmpty
         ? pageList.length
         : (currentChapter.value?.totalPages ?? 1);
-    DiscordRPCController.instance.updateMangaPresence(
-        manga: media,
-        chapter: currentChapter.value!,
-        totalChapters: chapterList.length.toString(),
-        currentPage: currentPageIndex.value + 1,
-        totalPages: totalPages);
+    if (Get.isRegistered<DiscordRPCController>()) {
+      DiscordRPCController.instance.updateMangaPresence(
+          manga: media,
+          chapter: currentChapter.value!,
+          totalChapters: chapterList.length.toString(),
+          currentPage: currentPageIndex.value + 1,
+          totalPages: totalPages);
+    }
 
-    final hasLocal = curCh.localPath != null &&
-        Directory(curCh.localPath!).existsSync();
+    final hasLocal = _hasLocalChapterSource(curCh);
     final hasLink = curCh.link != null && curCh.link!.isNotEmpty;
     if (hasLocal || hasLink) {
       fetchImages(curCh.link ?? curCh.localPath ?? '');
@@ -1645,6 +1889,12 @@ class ReaderController extends GetxController with WidgetsBindingObserver {
             progress: newProgress,
             syncIds: [media.idMal],
             isAnime: false));
+        if (Get.isRegistered<TrackBindingController>()) {
+          unawaited(Get.find<TrackBindingController>()
+              .pushExtraBindings(media, newProgress, isAnime: false)
+              .catchError(
+                  (e) => Logger.i('Extra manga tracking failed: $e')));
+        }
       }
     }
   }
@@ -1728,6 +1978,16 @@ class ReaderController extends GetxController with WidgetsBindingObserver {
 
   void toggleColorFilter() {
     colorFilterEnabled.value = !colorFilterEnabled.value;
+    savePreferences();
+  }
+
+  void toggleEnhanceColors() {
+    enhanceColorsEnabled.value = !enhanceColorsEnabled.value;
+    savePreferences();
+  }
+
+  void setEnhanceColorsProfile(String profile) {
+    enhanceColorsProfile.value = profile;
     savePreferences();
   }
 
@@ -1831,10 +2091,10 @@ class ReaderController extends GetxController with WidgetsBindingObserver {
         }
         selectedUpscalerShader.value = fileName;
         savePreferences();
-        AnymeXToast.show(message: 'Shader added: $fileName');
+        AnymeXToast.show(message: Get.context!.l10n.shaderAdded(fileName.toString()));
       }
     } catch (e) {
-      AnymeXToast.show(message: 'Error importing shader: $e');
+      AnymeXToast.show(message: Get.context!.l10n.errorImportingShader(e.toString()));
     }
   }
 
@@ -2026,17 +2286,17 @@ class ReaderController extends GetxController with WidgetsBindingObserver {
     final newIndex = next ? getNextChapterIndex(index) : getPrevChapterIndex(index);
 
     if (newIndex != -1) {
-      navigateToChapter(newIndex);
+      navigateToChapter(newIndex, restoreSavedPage: !next);
     } else {
       if (next) {
         snackBar(
           title: Get.context!.l10n.lastChapter,
-          "There are no more chapters.",
+          Get.context!.l10n.noMoreChapters,
         );
       } else {
         snackBar(
           title: Get.context!.l10n.firstChapter,
-          "This is the first chapter.",
+          Get.context!.l10n.thisIsFirstChapter,
         );
       }
     }
@@ -2061,8 +2321,11 @@ class ReaderController extends GetxController with WidgetsBindingObserver {
     canGoNext.value = getNextChapterIndex(index) != -1;
   }
 
-  Future<void> fetchImages(String url, {bool initialAtBottom = false}) async {
+  Future<void> fetchImages(String url,
+      {bool initialAtBottom = false, bool restoreSavedPage = true}) async {
     final curChapter = currentChapter.value;
+    _positionDebounceTimer?.cancel();
+    _mouseResetTimer?.cancel();
     _isNavigating = true;
     _resetOverscroll();
     WidgetsBinding.instance.addPostFrameCallback((_) => _initTracking());
@@ -2076,24 +2339,19 @@ class ReaderController extends GetxController with WidgetsBindingObserver {
 
       List<PageUrl> data = [];
 
-      if (curChapter?.localPath != null &&
-          Directory(curChapter!.localPath!).existsSync()) {
-        final dir = Directory(curChapter.localPath!);
-        final files = dir
-            .listSync()
-            .whereType<File>()
-            .where((f) =>
-                f.path.endsWith('.jpg') ||
-                f.path.endsWith('.jpeg') ||
-                f.path.endsWith('.png') ||
-                f.path.endsWith('.webp'))
-            .toList();
-
-        files.sort((a, b) => a.path.compareTo(b.path));
-
-        data = files.map((f) => PageUrl(f.path)).toList();
+      if (_hasLocalChapterSource(curChapter)) {
+        data = await _fetchChapterPages(curChapter!);
       } else {
-        data = await sourceController.activeMangaSource.value!.methods
+        final activeSource = sourceController.activeMangaSource.value;
+        if (activeSource == null) {
+          final localPath = curChapter?.localPath;
+          throw Exception(
+            localPath != null && localPath.isNotEmpty
+                ? 'Local chapter file not found: $localPath'
+                : 'No active manga source selected',
+          );
+        }
+        data = await activeSource.methods
             .getPageList(DEpisode(episodeNumber: '1', url: url));
       }
       if (data.isNotEmpty) {
@@ -2120,15 +2378,22 @@ class ReaderController extends GetxController with WidgetsBindingObserver {
 
         if (!initialAtBottom) {
           final saved = savedChapter.value;
-          if (saved != null &&
+          final shouldRestoreSaved = restoreSavedPage &&
+              saved != null &&
               saved.pageNumber != null &&
-              _isValidPageNumber(saved.pageNumber!)) {
+              _isValidPageNumber(saved.pageNumber!) &&
+              saved.pageNumber! > 1;
+          if (shouldRestoreSaved) {
             _safelyUpdateTotalPages(pageList.length);
-
-            if (saved.pageNumber! > 1) {
-              currentPageIndex.value = saved.pageNumber!;
-              await Future.delayed(const Duration(milliseconds: 150));
-              navigateToPage(saved.pageNumber! - 1);
+            currentPageIndex.value = saved.pageNumber!;
+            await Future.delayed(const Duration(milliseconds: 150));
+            navigateToPage(saved.pageNumber! - 1);
+          } else {
+            await Future.delayed(const Duration(milliseconds: 80));
+            if (readingLayout.value == MangaPageViewMode.continuous) {
+              itemScrollController?.jumpTo(index: 0);
+            } else {
+              pageController?.jumpToPage(0);
             }
           }
         }

@@ -5,6 +5,8 @@ import 'package:anymex/widgets/non_widgets/snackbar.dart';
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:anymex/widgets/anymex_widgets/anymex_text.dart';
+import 'package:anymex/l10n/l10n_extension.dart';
+import 'package:get/get.dart';
 
 class MediaShare {
   static Future<void> showOptions({
@@ -30,11 +32,11 @@ class MediaShare {
                   leading: const Icon(Icons.public_rounded),
                   title: AnymeXText(
                     resolvedService == null
-                        ? 'Share tracking link'
-                        : 'Share ${_serviceLabel(resolvedService)} link',
+                        ? Get.context!.l10n.shareTrackingLink
+                        : Get.context!.l10n.shareServiceLink(_serviceLabel(resolvedService)),
                   ),
                   subtitle:
-                      const AnymeXText('Share with your selected tracking service'),
+                      AnymeXText(Get.context!.l10n.shareWithYourSelectedTrackingService),
                   onTap: () async {
                     Navigator.of(sheetContext).pop();
                     final link = _buildTrackingShareLink(
@@ -46,15 +48,15 @@ class MediaShare {
                     await _shareLink(
                       link: link,
                       fallbackMessage:
-                          'Tracking link unavailable for this media.',
+                          Get.context!.l10n.trackingLinkUnavailable,
                       title: hydratedMedia?.title ?? baseMedia.title,
                     );
                   },
                 ),
                 ListTile(
                   leading: const Icon(Icons.share_rounded),
-                  title: const AnymeXText('Share AnymeX link'),
-                  subtitle: const AnymeXText('Opens directly in AnymeX'),
+                  title: AnymeXText(Get.context!.l10n.shareAnymexLink),
+                  subtitle: AnymeXText(Get.context!.l10n.opensDirectlyInAnymex),
                   onTap: () async {
                     Navigator.of(sheetContext).pop();
                     final link = _buildAnymexShareLink(
@@ -66,7 +68,7 @@ class MediaShare {
                     await _shareLink(
                       link: link,
                       fallbackMessage:
-                          'AnymeX link unavailable for this media.',
+                          Get.context!.l10n.anymexLinkUnavailable,
                       title: hydratedMedia?.title ?? baseMedia.title,
                     );
                   },
@@ -115,7 +117,8 @@ class MediaShare {
       case ServicesType.simkl:
         return 'Simkl';
       case ServicesType.extensions:
-        return 'Tracking';
+      case ServicesType.offline:
+        return Get.context!.l10n.trackingLabel;
     }
   }
 
@@ -150,6 +153,7 @@ class MediaShare {
                 : 'anime';
         return 'https://simkl.com/$path/$id';
       case ServicesType.extensions:
+      case ServicesType.offline:
         return null;
     }
   }
@@ -185,6 +189,7 @@ class MediaShare {
                 : 'anime';
         return 'anymex://simkl/$path/$id';
       case ServicesType.extensions:
+      case ServicesType.offline:
         return null;
     }
   }

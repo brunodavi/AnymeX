@@ -6,6 +6,8 @@ import 'package:anymex/controllers/discord/discord_rpc.dart';
 import 'package:anymex/controllers/settings/settings.dart';
 import 'package:anymex/controllers/cacher/cache_controller.dart';
 import 'package:anymex/controllers/offline/offline_storage_controller.dart';
+import 'package:anymex/controllers/local_library/local_library_controller.dart';
+import 'package:anymex/controllers/track/track_binding_controller.dart';
 import 'package:anymex/controllers/service_handler/params.dart';
 import 'package:anymex/controllers/service_handler/service_handler.dart';
 import 'package:anymex/controllers/services/anilist/anilist_auth.dart';
@@ -26,6 +28,7 @@ import 'package:anymex/screens/anime/watch/controller/episode_source_refresher.d
 import 'package:anymex/core/metadata/models/episode_metadata.dart';
 import 'package:anymex/core/metadata/episode_metadata_service.dart';
 import 'package:anymex/models/animethemes/anime_theme.dart';
+import 'package:anymex/services/local_library/local_library_paths.dart';
 import 'package:anymex/screens/anime/widgets/comments/controller/comment_preloader.dart';
 import 'package:anymex/utils/anime_themes_api.dart';
 import 'package:anymex/utils/function.dart';
@@ -40,12 +43,14 @@ class MediaDetailsController extends GetxController {
   final String tag;
   final d.Source? initialSource;
   final int initialTabIndex;
+  final bool isLibraryEntry;
 
   MediaDetailsController({
     required this.initialMedia,
     required this.tag,
     this.initialSource,
     this.initialTabIndex = 0,
+    this.isLibraryEntry = false,
   });
 
   late OfflineStorageController offlineStorage;
@@ -98,14 +103,27 @@ class MediaDetailsController extends GetxController {
   final RxBool isSecondaryLoading = false.obs;
   final RxList<AnimeTheme> animeThemes = <AnimeTheme>[].obs;
   final RxBool isThemesLoading = false.obs;
+  final RxBool showAllOpenings = false.obs;
+  final RxBool showAllEndings = false.obs;
 
   Future<void> fetchAnimeThemes() async {
     if (!isAnime) return;
-    final id = initialMedia.id.toString();
+    final current = media.value;
+    final id = current.id.isNotEmpty ? current.id : initialMedia.id.toString();
     if (id.isEmpty) return;
+    final rawTitle = current.romajiTitle.isNotEmpty &&
+            current.romajiTitle != '?' &&
+            current.romajiTitle != '??'
+        ? current.romajiTitle
+        : current.title;
     isThemesLoading.value = true;
     try {
-      final list = await AnimeThemesAPI.searchAnimeThemes(id);
+      final list = await AnimeThemesAPI.searchAnimeThemes(
+        id,
+        serviceType: current.serviceType,
+        idMal: current.idMal,
+        fallbackTitle: rawTitle,
+      );
       if (!isClosed) {
         animeThemes.assignAll(list);
       }
@@ -140,6 +158,7 @@ class MediaDetailsController extends GetxController {
   final RxBool isAnify = true.obs;
   final RxBool showAnify = true.obs;
   final RxBool disableAnifyForCurrentSource = false.obs;
+  final RxBool isRefreshingMetadata = false.obs;
   final RxString selectedEpisodeStyle = 'compact'.obs;
   final RxBool isInCustomList = false.obs;
 
@@ -198,15 +217,21 @@ class MediaDetailsController extends GetxController {
     isAnilistLoading.value = cached == null;
     isSecondaryLoading.value = !hasSecondaryCached;
 
+    final isLocalInitial = LocalLibraryPaths.isLocalMediaId(initialMedia.id);
+    if (isLocalInitial) {
+      isAnilistLoading.value = false;
+      isSecondaryLoading.value = false;
+    }
+
     final isDirectInitial =
         initialMedia.serviceType == ServicesType.extensions &&
             initialMedia.id.isNotEmpty &&
             initialMedia.id != '0';
     searchedTitle.value = isDirectInitial
         ? (initialMedia.title.isNotEmpty && initialMedia.title != '?'
-            ? "Loading: ${initialMedia.title}..."
-            : "Loading details...")
-        : "Searching: ${initialMedia.title}...";
+            ? Get.context!.l10n.loadingItemEllipsis(initialMedia.title)
+            : Get.context!.l10n.loadingDetailsEllipsis)
+        : Get.context!.l10n.searchingItemEllipsis(initialMedia.title);
     selectedEpisodeStyle.value =
         PlayerUiKeys.episodeStyle.get<String>('compact');
 
@@ -339,6 +364,7 @@ class MediaDetailsController extends GetxController {
             : sourceController.activeNovelSource);
 
     _activeSourceWorker = ever<d.Source?>(targetRx, (newSource) {
+      if (LocalLibraryPaths.isLocalMediaId(media.value.id)) return;
       if (newSource != null &&
           newSource.id != activeSource.value?.id &&
           _isInitialFetchDone) {
@@ -399,7 +425,15 @@ class MediaDetailsController extends GetxController {
     }
 
     int trackerProgress = 0;
-    if (serviceHandler.isLoggedIn.value &&
+    final isLocal = LocalLibraryPaths.isLocalMediaId(targetId);
+    final isOnlineMedia =
+        !isLocal && media.value.serviceType != ServicesType.extensions;
+
+    if (!isOnlineMedia) {
+      trackedMedia.value = null;
+      isListedMedia.value = false;
+      mediaStatus.value = '';
+    } else if (serviceHandler.isLoggedIn.value &&
         serviceHandler.serviceType.value != ServicesType.extensions) {
       final list = isAnime
           ? serviceHandler.onlineService.animeList
@@ -415,6 +449,9 @@ class MediaDetailsController extends GetxController {
         trackerProgress =
             double.tryParse(found.episodeCount ?? '0')?.toInt() ?? 0;
         mediaStatus.value = found.watchingStatus ?? '';
+      }
+      if (isLibraryEntry && Get.isRegistered<TrackBindingController>()) {
+        Get.find<TrackBindingController>().seedOriginBindings(media.value);
       }
     }
 
@@ -494,6 +531,7 @@ class MediaDetailsController extends GetxController {
       final prevFriends = media.value.friendsWatching;
       final prevRelations = media.value.relations;
       final prevRecs = media.value.recommendations;
+      final prevTrailer = media.value.trailer;
       media.value = fullMedia;
       if (prevAlt != null && media.value.altMediaContent == null) {
         media.value.altMediaContent = prevAlt;
@@ -510,6 +548,9 @@ class MediaDetailsController extends GetxController {
       }
       if (prevRecs.isNotEmpty && media.value.recommendations.isEmpty) {
         media.value.recommendations = prevRecs;
+      }
+      if (prevTrailer != null && media.value.trailer == null) {
+        media.value.trailer = prevTrailer;
       }
       if (fullMedia.nextAiringEpisode != null) {
         startCountdown(fullMedia.nextAiringEpisode!.airingAt);
@@ -692,13 +733,18 @@ class MediaDetailsController extends GetxController {
     chapterList.clear();
     episodeSourceContext.value = null;
 
+    if (LocalLibraryPaths.isLocalMediaId(media.value.id)) {
+      await _loadLocalMediaContent(reqId);
+      return;
+    }
+
     final source = activeSource.value;
     if (source == null) {
       isLoading.value = false;
       episodeError.value = true;
       errorType.value = 'no_source';
       errorMessage.value =
-          "No source selected. Please install or select a source extension.";
+          Get.context!.l10n.noSourceSelectedInstall;
       searchedTitle.value = "No Source Selected";
       _isInitialFetchDone = true;
       return;
@@ -720,8 +766,8 @@ class MediaDetailsController extends GetxController {
     if (isDirectSourceMedia) {
       searchedTitle.value =
           media.value.title.isNotEmpty && media.value.title != '?'
-              ? "Loading: ${media.value.title}..."
-              : "Loading details...";
+              ? Get.context!.l10n.loadingItemEllipsis(media.value.title)
+              : Get.context!.l10n.loadingDetailsEllipsis;
       mappedData = media.value;
     } else {
       final key =
@@ -776,7 +822,7 @@ class MediaDetailsController extends GetxController {
           if (episodeList.isEmpty) {
             episodeError.value = true;
             errorType.value = 'empty';
-            errorMessage.value = "No episodes found in ${source.name}";
+            errorMessage.value = Get.context!.l10n.noEpisodesFoundInSource(source.name ?? '');
             searchedTitle.value = "No Episodes Found";
           }
           isLoading.value = false;
@@ -800,7 +846,7 @@ class MediaDetailsController extends GetxController {
           } else {
             episodeError.value = true;
             errorType.value = 'empty';
-            errorMessage.value = "No chapters found in ${source.name}";
+            errorMessage.value = Get.context!.l10n.noChaptersFoundInSource(source.name ?? '');
             searchedTitle.value = "No Chapters Found";
           }
           isLoading.value = false;
@@ -808,18 +854,7 @@ class MediaDetailsController extends GetxController {
         }
 
         if (media.value.serviceType == ServicesType.extensions) {
-          if (data.description != null &&
-              data.description!.isNotEmpty &&
-              data.description != '??') {
-            media.value.description = data.description!;
-          }
-          if (data.cover != null && data.cover!.isNotEmpty) {
-            media.value.poster = data.cover!;
-            media.value.cover = data.cover;
-          }
-          if (data.genre != null && data.genre!.isNotEmpty) {
-            media.value.genres = data.genre!;
-          }
+          Media.applyDMediaMetadata(media.value, data);
           if (chapterList.isNotEmpty) {
             media.value.totalChapters = chapterList.length.toString();
             media.value.altMediaContent = chapterList.toList();
@@ -834,7 +869,7 @@ class MediaDetailsController extends GetxController {
         episodeError.value = true;
         errorType.value = 'detail';
         errorMessage.value = e.toString();
-        searchedTitle.value = "Details Error";
+        searchedTitle.value = Get.context!.l10n.detailsError;
         isLoading.value = false;
         _isInitialFetchDone = true;
       }
@@ -846,13 +881,75 @@ class MediaDetailsController extends GetxController {
       if (capturedSearchError != null && capturedSearchError!.isNotEmpty) {
         errorType.value = 'search';
         errorMessage.value = capturedSearchError!;
-        searchedTitle.value = "Search Error";
+        searchedTitle.value = Get.context!.l10n.searchError;
       } else {
         errorType.value = 'no_match';
         errorMessage.value =
-            "No match found for '${media.value.title}' in ${source.name}";
-        searchedTitle.value = "No Match Found";
+            Get.context!.l10n.noMatchFoundForInSource(media.value.title, source.name ?? '');
+        searchedTitle.value = Get.context!.l10n.noMatchFound;
       }
+    }
+  }
+
+  Future<void> _loadLocalMediaContent(int reqId) async {
+    try {
+      final scanned = await LocalLibraryController.to.findOrScanById(
+        media.value.id,
+        media.value.mediaType,
+      );
+      if (_isStaleSourceRequest(reqId)) return;
+
+      final localEntry = scanned ?? offlineMedia.value;
+      if (localEntry != null) {
+        if ((localEntry.poster?.isNotEmpty ?? false) &&
+            (media.value.poster.isEmpty || media.value.poster == '?')) {
+          media.value.poster = localEntry.poster!;
+          media.value.cover = localEntry.cover ?? localEntry.poster;
+        }
+        if ((localEntry.description?.isNotEmpty ?? false) &&
+            (media.value.description.isEmpty ||
+                media.value.description == '?')) {
+          media.value.description = localEntry.description!;
+        }
+      }
+
+      if (isAnime) {
+        final eps = List<Episode>.from(localEntry?.episodes ?? const []);
+        rawEpisodes.assignAll(eps);
+        episodeList.assignAll(_renewEpisodeData(eps));
+        searchedTitle.value = 'Local Folder (${episodeList.length} eps)';
+        if (episodeList.isEmpty) {
+          episodeError.value = true;
+          errorType.value = 'empty';
+          errorMessage.value =
+              'No local video files found for this entry. Try rescanning.';
+        } else {
+          media.value.totalEpisodes = episodeList.length.toString();
+        }
+      } else {
+        final chs = List<Chapter>.from(localEntry?.chapters ?? const []);
+        chapterList.assignAll(chs);
+        searchedTitle.value = 'Local Folder (${chapterList.length} chs)';
+        if (chapterList.isNotEmpty) {
+          media.value.totalChapters = chapterList.length.toString();
+          media.value.altMediaContent = chapterList.toList();
+          refreshProgress();
+        } else {
+          episodeError.value = true;
+          errorType.value = 'empty';
+          errorMessage.value =
+              'No local chapters found for this entry. Try rescanning.';
+        }
+      }
+      media.refresh();
+    } catch (e) {
+      Logger.e('Failed to load local media content: $e');
+      episodeError.value = true;
+      errorType.value = 'detail';
+      errorMessage.value = e.toString();
+    } finally {
+      isLoading.value = false;
+      _isInitialFetchDone = true;
     }
   }
 
@@ -862,7 +959,8 @@ class MediaDetailsController extends GetxController {
     errorMessage.value = '';
     errorType.value = '';
     isLoading.value = true;
-    searchedTitle.value = "Searching: ${mappedMedia.title}...";
+    searchedTitle.value =
+        Get.context!.l10n.searchingItemEllipsis(mappedMedia.title);
     episodeSourceContext.value = null;
 
     try {
@@ -871,7 +969,7 @@ class MediaDetailsController extends GetxController {
         isLoading.value = false;
         episodeError.value = true;
         errorType.value = 'no_source';
-        errorMessage.value = "No source selected.";
+        errorMessage.value = Get.context!.l10n.noSourceSelected;
         searchedTitle.value = "No Source Selected";
         return;
       }
@@ -913,7 +1011,7 @@ class MediaDetailsController extends GetxController {
         if (episodeList.isEmpty) {
           episodeError.value = true;
           errorType.value = 'empty';
-          errorMessage.value = "No episodes found in ${source.name}";
+          errorMessage.value = Get.context!.l10n.noEpisodesFoundInSource(source.name ?? '');
           searchedTitle.value = "No Episodes Found";
         }
         isLoading.value = false;
@@ -924,6 +1022,9 @@ class MediaDetailsController extends GetxController {
         }
       } else {
         final fetched = Media.fromDManga(data, media.value.mediaType);
+        if (media.value.serviceType == ServicesType.extensions) {
+          Media.applyDMediaMetadata(media.value, data);
+        }
         chapterList.assignAll(fetched.altMediaContent ?? []);
         searchedTitle.value = "Found: ${mappedMedia.title}";
         if (chapterList.isNotEmpty) {
@@ -933,8 +1034,11 @@ class MediaDetailsController extends GetxController {
         } else {
           episodeError.value = true;
           errorType.value = 'empty';
-          errorMessage.value = "No chapters found in ${source.name}";
+          errorMessage.value = Get.context!.l10n.noChaptersFoundInSource(source.name ?? '');
           searchedTitle.value = "No Chapters Found";
+        }
+        if (media.value.serviceType == ServicesType.extensions) {
+          media.refresh();
         }
         isLoading.value = false;
       }
@@ -948,7 +1052,7 @@ class MediaDetailsController extends GetxController {
       episodeError.value = true;
       errorType.value = 'detail';
       errorMessage.value = e.toString();
-      searchedTitle.value = "Details Error";
+      searchedTitle.value = Get.context!.l10n.detailsError;
       isLoading.value = false;
     }
   }
@@ -961,18 +1065,42 @@ class MediaDetailsController extends GetxController {
     return EpisodeListPipeline.renew(episodes);
   }
 
-  Future<void> _applyAnifyCovers({int? reqId}) async {
+  Future<void> refreshEpisodeMetadata() async {
+    if (!isAnime ||
+        rawEpisodes.isEmpty ||
+        disableAnifyForCurrentSource.value) {
+      return;
+    }
+    if (!isAnify.value) {
+      isAnify.value = true;
+    }
+    if (isRefreshingMetadata.value) return;
+    isRefreshingMetadata.value = true;
+    try {
+      await _applyAnifyCovers(
+        reqId: _sourceRequestVersion,
+        forceRefresh: true,
+      );
+    } finally {
+      isRefreshingMetadata.value = false;
+    }
+  }
+
+  Future<void> _applyAnifyCovers({int? reqId, bool forceRefresh = false}) async {
     if (rawEpisodes.isEmpty ||
         !isAnify.value ||
         disableAnifyForCurrentSource.value) {
       return;
     }
     try {
-      final baseList = rawEpisodes.map((e) => e.clone()).toList();
+      if (forceRefresh) {
+        anifyEpisodes.clear();
+      }
       final metaTargets = MetadataTargetIds.fromMedia(media.value);
       final metaService = EpisodeMetadataService.instance;
 
       if (!metaTargets.hasAnyId) {
+        final baseList = rawEpisodes.map((e) => e.clone()).toList();
         final newEps = await AnilistData.fetchEpisodesFromAnify(
           media.value.id,
           baseList,
@@ -988,11 +1116,15 @@ class MediaDetailsController extends GetxController {
         return;
       }
 
-      await for (final metaMap in metaService.streamMetadata(metaTargets)) {
+      await for (final metaMap in metaService.streamMetadata(
+        metaTargets,
+        forceRefresh: forceRefresh,
+      )) {
         if (reqId != null && _isStaleSourceRequest(reqId)) return;
         if (!isAnify.value) break;
 
-        for (final ep in baseList) {
+        final updatedList = rawEpisodes.map((e) => e.clone()).toList();
+        for (final ep in updatedList) {
           final epNum = ep.number.toString();
           final meta = metaMap[epNum];
           if (meta != null) {
@@ -1008,12 +1140,27 @@ class MediaDetailsController extends GetxController {
             if (meta.isFiller != null) {
               ep.filler = meta.isFiller!;
             }
+            if (meta.airDate != null && meta.airDate!.isNotEmpty) {
+              ep.dateUpload = meta.airDate!;
+            }
+            if (meta.runtimeMinutes != null && meta.runtimeMinutes! > 0) {
+              ep.runtimeMinutes = meta.runtimeMinutes!;
+            }
+            if (meta.rating != null && meta.rating! > 0) {
+              ep.rating = meta.rating!;
+            }
+            if (meta.isRecap != null) {
+              ep.isRecap = meta.isRecap!;
+            }
+            if (ep.title?.toLowerCase().contains('[filler]') ?? false) {
+              ep.filler = true;
+            }
           }
         }
 
-        anifyEpisodes.assignAll(baseList.map((e) => e.clone()).toList());
+        anifyEpisodes.assignAll(updatedList.map((e) => e.clone()).toList());
         if (isAnify.value) {
-          episodeList.assignAll(_renewEpisodeData(baseList));
+          episodeList.assignAll(_renewEpisodeData(updatedList));
         }
       }
 
@@ -1116,6 +1263,25 @@ class MediaDetailsController extends GetxController {
       mediaProgress.value = progress;
       mediaScore.value = score;
       isListedMedia.value = true;
+      final list = isAnime
+          ? serviceHandler.onlineService.animeList
+          : serviceHandler.onlineService.mangaList;
+      final targetIdStr = media.value.id.toString();
+      final updated = list.firstWhereOrNull((e) =>
+          e.id?.toString() == targetIdStr ||
+          (e.idMal != null && e.idMal.toString() == targetIdStr));
+      if (updated != null) {
+        updated.startedAt = startedAt ?? updated.startedAt;
+        updated.completedAt = completedAt ?? updated.completedAt;
+        trackedMedia.value = updated;
+      } else if (trackedMedia.value != null) {
+        trackedMedia.value!.startedAt = startedAt;
+        trackedMedia.value!.completedAt = completedAt;
+        trackedMedia.value!.watchingStatus = status;
+        trackedMedia.value!.episodeCount = progress.toString();
+        trackedMedia.value!.score = score.toString();
+        trackedMedia.refresh();
+      }
       snackBar(Get.context!.l10n.listEntryUpdatedSuccessfully);
     } catch (e) {
       errorSnackBar(Get.context!.l10n.failedToUpdateListEntry);
@@ -1274,25 +1440,30 @@ class MediaDetailsController extends GetxController {
   double getChapterProgress(Chapter chapter) {
     final offline = offlineMedia.value;
     if (offline == null) return 0.0;
-    final readChaptersList = offline.readChapters ?? <Chapter>[];
-    final isAlreadyRead = readChaptersList.any((c) =>
-        (c.link != null && c.link!.isNotEmpty && c.link == chapter.link) ||
-        (c.number != null && c.number == chapter.number));
-    if (isAlreadyRead) return 1.0;
 
-    final savedChap =
-        readChaptersList.firstWhereOrNull((c) => c.number == chapter.number) ??
-            chapter;
-    final totalPages = savedChap.totalPages ?? 0;
-    final currentPage = savedChap.pageNumber ?? 0;
-    if (totalPages > 0) {
+    bool matches(Chapter c) =>
+        (c.link != null && c.link!.isNotEmpty && c.link == chapter.link) ||
+        (c.number != null && c.number == chapter.number);
+
+    final current = offline.currentChapter;
+    final currentMatch = (current != null && matches(current)) ? current : null;
+    final readChaptersList = offline.readChapters ?? <Chapter>[];
+    final savedMatch = readChaptersList.firstWhereOrNull(matches);
+    final candidate = currentMatch ?? savedMatch ?? chapter;
+
+    final totalPages = candidate.totalPages ?? 0;
+    final currentPage = candidate.pageNumber ?? 0;
+    if (totalPages > 0 && currentPage > 0) {
       return (currentPage / totalPages).clamp(0.0, 1.0);
     }
-    final maxOffset = savedChap.maxOffset ?? 0.0;
-    final currentOffset = savedChap.currentOffset ?? 0.0;
-    if (maxOffset > 0) {
+
+    final maxOffset = candidate.maxOffset ?? 0.0;
+    final currentOffset = candidate.currentOffset ?? 0.0;
+    if (maxOffset > 0 && currentOffset > 0) {
       return (currentOffset / maxOffset).clamp(0.0, 1.0);
     }
+
+    if (savedMatch != null) return 1.0;
     return 0.0;
   }
 

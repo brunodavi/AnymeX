@@ -1,8 +1,8 @@
 import 'package:anymex/l10n/l10n_extension.dart';
 import 'package:anymex/utils/language.dart';
 import 'package:anymex/utils/theme_extensions.dart';
+import 'package:anymex/widgets/anymex_widgets/anymex_border.dart';
 import 'package:anymex/widgets/anymex_widgets/anymex_bottomsheet.dart';
-import 'package:anymex/widgets/anymex_widgets/anymex_chip.dart';
 import 'package:anymex/widgets/anymex_widgets/anymex_image.dart';
 import 'package:anymex/widgets/anymex_widgets/anymex_text.dart';
 import 'package:anymex/widgets/common/anymex_pills.dart';
@@ -35,7 +35,7 @@ String sourceTypeName(Source source) {
 
 bool _matchesType(Source source, String type) {
   if (type == 'All') return true;
-  return sourceTypeName(source) == type;
+  return sourceTypeName(source).toLowerCase() == type.toLowerCase();
 }
 
 class SourceSelectorWidget extends StatelessWidget {
@@ -122,8 +122,7 @@ class SourceSelectorWidget extends StatelessWidget {
           color:
               colors.surfaceContainerHighest.opaque(0.3, iReallyMeanIt: true),
           borderRadius: BorderRadius.circular(18),
-          border: Border.all(
-              color: colors.outline.opaque(0.12, iReallyMeanIt: true)),
+          border: AnymeXBorder.boxBorder(context),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -144,8 +143,8 @@ class SourceSelectorWidget extends StatelessWidget {
                         AnymeXText(
                           hasSource
                               ? (activeSource!.name?.toUpperCase() ??
-                                  'UNKNOWN SOURCE')
-                              : 'SELECT SOURCE',
+                                  context.l10n.unknownSourceUpper)
+                              : context.l10n.selectSourceUpper,
                           style: TextStyle(
                             fontSize: 14,
                             fontFamily: 'Linotte',
@@ -173,7 +172,7 @@ class SourceSelectorWidget extends StatelessWidget {
                           )
                         else
                           AnymeXText(
-                            'Tap to choose a source',
+                            context.l10n.tapToChooseASource,
                             style: TextStyle(
                               fontSize: 11,
                               fontFamily: 'Linotte',
@@ -391,8 +390,7 @@ class _EmptySourceState extends StatelessWidget {
       decoration: BoxDecoration(
         color: colors.surfaceContainer.opaque(0.3, iReallyMeanIt: true),
         borderRadius: BorderRadius.circular(16),
-        border:
-            Border.all(color: colors.outline.opaque(0.15, iReallyMeanIt: true)),
+        border: AnymeXBorder.boxBorder(context),
       ),
       child: Row(
         children: [
@@ -410,8 +408,8 @@ class _EmptySourceState extends StatelessWidget {
                 AnymeXText(
                   label ??
                       (isManga
-                          ? 'No Manga Sources Installed'
-                          : 'No Anime Sources Installed'),
+                          ? context.l10n.noMangaSourcesInstalled
+                          : context.l10n.noAnimeSourcesInstalled),
                   style: TextStyle(
                     fontSize: 13,
                     fontFamily: 'Linotte',
@@ -462,7 +460,7 @@ class _SourceSheetContent extends StatefulWidget {
 class _SourceSheetContentState extends State<_SourceSheetContent> {
   final _searchCtrl = TextEditingController();
   String _query = '';
-  int _tabIndex = 0;
+  String _selectedType = 'All';
 
   @override
   void dispose() {
@@ -479,7 +477,7 @@ class _SourceSheetContentState extends State<_SourceSheetContent> {
   }
 
   List<Source> _filtered(List<String> tabs) {
-    final type = _tabIndex < tabs.length ? tabs[_tabIndex] : 'All';
+    final type = tabs.contains(_selectedType) ? _selectedType : 'All';
     final q = _query.toLowerCase();
     return widget.installedSources.where((s) {
       final matchType = _matchesType(s, type);
@@ -557,6 +555,7 @@ class _SourceSheetContentState extends State<_SourceSheetContent> {
     final tabs = _tabs();
     final filtered = _filtered(tabs);
     final showTabs = tabs.length > 1;
+    final activeType = tabs.contains(_selectedType) ? _selectedType : 'All';
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -571,8 +570,8 @@ class _SourceSheetContentState extends State<_SourceSheetContent> {
               AnymeXText(
                 widget.label ??
                     (widget.isManga
-                        ? 'Select Manga Source'
-                        : 'Select Anime Source'),
+                        ? context.l10n.selectMangaSource
+                        : context.l10n.selectAnimeSource),
                 size: 16,
                 variant: TextVariant.bold,
               ),
@@ -585,7 +584,7 @@ class _SourceSheetContentState extends State<_SourceSheetContent> {
                   borderRadius: BorderRadius.circular(20),
                 ),
                 child: AnymeXText(
-                  '${widget.installedSources.length} installed',
+                  context.l10n.installed(widget.installedSources.length),
                   style: TextStyle(
                     fontSize: 11,
                     fontFamily: 'Linotte',
@@ -656,17 +655,19 @@ class _SourceSheetContentState extends State<_SourceSheetContent> {
         ),
         if (showTabs) ...[
           const SizedBox(height: 12),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
+          Align(
+            alignment: Alignment.centerLeft,
             child: AnymeXPills(
+              scrollPadding: EdgeInsets.zero,
               items: tabs
                   .map((tab) => PillItem(
                         label: tab,
-                        isSelected: _tabIndex == tabs.indexOf(tab),
-                        iconUrl: _getManagerIcon(tab),
+                        icon: tab == 'All' ? Icons.apps_rounded : null,
+                        iconUrl: tab == 'All' ? null : _getManagerIcon(tab),
+                        isSelected: activeType == tab,
                         onTap: () {
                           setState(() {
-                            _tabIndex = tabs.indexOf(tab);
+                            _selectedType = tab;
                           });
                         },
                       ))

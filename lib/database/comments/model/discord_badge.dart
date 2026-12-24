@@ -61,11 +61,11 @@ class DiscordBadge {
   // Dynamic context badge for reply threads (client-only thread context)
   static DiscordBadge get opBadge => DiscordBadge(
     id: 'op',
-    name: 'Original Poster',
+    name: Get.context!.l10n.badgeOriginalPoster,
     description: Get.context!.l10n.theCreatorOfThisCommentDiscussion,
     iconUrl: 'https://cdn.jsdelivr.net/gh/mezotv/discord-badges@main/assets/special/original-poster.svg',
     isSvg: true,
-    badgeColor: Color(0xFF5865F2),
+    badgeColor: const Color(0xFF5865F2),
     priority: 0,
   );
 
@@ -75,43 +75,43 @@ class DiscordBadge {
       case 'owner':
         return DiscordBadge(
           id: 'owner',
-          name: 'Commentum Owner',
+          name: Get.context!.l10n.badgeCommentumOwner,
           description: Get.context!.l10n.ownerAndCreatorOfTheCommentum,
           iconUrl: 'https://cdn.jsdelivr.net/gh/mezotv/discord-badges@main/assets/server/crown.svg',
           isSvg: true,
-          badgeColor: Color(0xFFFFD700),
+          badgeColor: const Color(0xFFFFD700),
           priority: 1,
         );
       case 'app_owner':
       case 'appowner':
         return DiscordBadge(
           id: 'app_owner',
-          name: 'App Creator',
+          name: Get.context!.l10n.badgeAppCreator,
           description: Get.context!.l10n.creatorAndDeveloperOfAnymex,
           iconUrl: 'https://cdn.jsdelivr.net/gh/mezotv/discord-badges@main/assets/server/crown.svg',
           isSvg: true,
-          badgeColor: Color(0xFFFFD700),
+          badgeColor: const Color(0xFFFFD700),
           priority: 2,
         );
       case 'super_admin':
       case 'superadmin':
         return DiscordBadge(
           id: 'super_admin',
-          name: 'Super Administrator',
+          name: Get.context!.l10n.badgeSuperAdministrator,
           description: Get.context!.l10n.superAdministratorWithSystemWideManagement,
           iconUrl: 'https://cdn.jsdelivr.net/gh/mezotv/discord-badges@main/assets/discord-staff.svg',
           isSvg: true,
-          badgeColor: Color(0xFF5865F2),
+          badgeColor: const Color(0xFF5865F2),
           priority: 3,
         );
       case 'admin':
         return DiscordBadge(
           id: 'admin',
-          name: 'Administrator',
+          name: Get.context!.l10n.badgeAdministrator,
           description: Get.context!.l10n.communityAdministratorOverseeingModerationAndPolicies,
           iconUrl: 'https://cdn.jsdelivr.net/gh/mezotv/discord-badges@main/assets/discord-staff.svg',
           isSvg: true,
-          badgeColor: Color(0xFFED4245),
+          badgeColor: const Color(0xFFED4245),
           priority: 4,
         );
       case 'moderator':
@@ -121,7 +121,7 @@ class DiscordBadge {
           description: Get.context!.l10n.verifiedModeratorKeepingCommentsRespectfulAnd,
           iconUrl: 'https://cdn.jsdelivr.net/gh/mezotv/discord-badges@main/assets/discord-mod.svg',
           isSvg: true,
-          badgeColor: Color(0xFF57F287),
+          badgeColor: const Color(0xFF57F287),
           priority: 5,
         );
       default:

@@ -1,3 +1,4 @@
+import 'package:anymex/l10n/l10n_extension.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:anymex/controllers/services/storage/anymex_cache_manager.dart';
@@ -105,6 +106,7 @@ class _SubsamplingImageProviderState extends State<SubsamplingImageProvider> {
           height: widget.height,
           fit: widget.fit,
           alignment: widget.alignment,
+          isAntiAlias: false,
           enableLoadState: true,
           loadStateChanged: (ext.ExtendedImageState state) {
             if (state.extendedImageLoadState == ext.LoadState.loading) {
@@ -132,6 +134,7 @@ class _SubsamplingImageProviderState extends State<SubsamplingImageProvider> {
             height: widget.height,
             fit: widget.fit,
             alignment: widget.alignment,
+            isAntiAlias: false,
             enableLoadState: true,
             clearMemoryCacheWhenDispose: true,
             loadStateChanged: (ext.ExtendedImageState state) {
@@ -279,14 +282,13 @@ class _SubsamplingImageProviderState extends State<SubsamplingImageProvider> {
               ),
             ),
             const SizedBox(height: 12),
-            const AnymeXText(
-              'Failed to load page',
+            AnymeXText(context.l10n.failedToLoadPage,
               variant: TextVariant.bold,
               size: 14,
             ),
             const SizedBox(height: 6),
             AnymeXText(
-              'Tap retry to attempt loading again',
+              context.l10n.tapRetryToAttemptLoading,
               size: 12,
               color: colors.onSurfaceVariant,
             ),
@@ -313,7 +315,7 @@ class _SubsamplingImageProviderState extends State<SubsamplingImageProvider> {
                     ),
                     const SizedBox(width: 8),
                     AnymeXText(
-                      'Retry',
+                      context.l10n.actionRetry,
                       variant: TextVariant.bold,
                       size: 13,
                       color: colors.onPrimary,

@@ -12,9 +12,12 @@ import 'package:anymex/widgets/non_widgets/snackbar.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:anymex/l10n/l10n_extension.dart';
 
 class SettingsFonts extends StatefulWidget {
-  const SettingsFonts({super.key});
+  final bool embedded;
+
+  const SettingsFonts({super.key, this.embedded = false});
 
   @override
   State<SettingsFonts> createState() => _SettingsFontsState();
@@ -58,9 +61,9 @@ class _SettingsFontsState extends State<SettingsFonts> {
     if (success) {
       _downloadedStatus[fontName] = true;
       await _applyFont(fontName);
-      snackBar('Applied font "$fontName"');
+      snackBar(Get.context!.l10n.appliedFont(fontName.toString()));
     } else {
-      snackBar('Failed to download "$fontName"');
+      snackBar(Get.context!.l10n.failedToDownload(fontName.toString()));
     }
     if (mounted) setState(() {});
   }
@@ -77,9 +80,9 @@ class _SettingsFontsState extends State<SettingsFonts> {
       if (fontName != null) {
         _customFonts = await ExternalFontLoader.getCustomFontNames();
         await _applyFont(fontName);
-        snackBar('Imported & applied "$fontName"');
+        snackBar(Get.context!.l10n.importedApplied(fontName.toString()));
       } else {
-        snackBar('Failed to import font file');
+        snackBar(Get.context!.l10n.failedToImportFontFile);
       }
       if (mounted) setState(() {});
     }
@@ -93,7 +96,7 @@ class _SettingsFontsState extends State<SettingsFonts> {
       await _applyFont('');
     }
     _customFonts = await ExternalFontLoader.getCustomFontNames();
-    snackBar('Deleted "$fontName"');
+    snackBar(Get.context!.l10n.deleted3(fontName.toString()));
     if (mounted) setState(() {});
   }
 
@@ -125,7 +128,7 @@ class _SettingsFontsState extends State<SettingsFonts> {
                 ),
                 child: AnymeXText.semiBold(
                   themeProvider.appFontFamily.isEmpty
-                      ? 'Default (Linotte)'
+                      ? context.l10n.defaultLinotte
                       : themeProvider.appFontFamily,
                   color: colors.primary,
                   size: 11,
@@ -133,7 +136,7 @@ class _SettingsFontsState extends State<SettingsFonts> {
               ),
               const Spacer(),
               AnymeXText(
-                '${(currentScale * 100).round()}% Scale',
+                context.l10n.scale(((currentScale * 100).round()).toString()),
                 size: 11,
                 color: colors.onSurface.withValues(alpha: 0.6),
               ),
@@ -141,7 +144,7 @@ class _SettingsFontsState extends State<SettingsFonts> {
           ),
           const SizedBox(height: 14),
           Text(
-            'The Quick Brown Fox',
+            context.l10n.theQuickBrownFox,
             style: TextStyle(
               fontFamily: currentFont,
               fontSize: 22,
@@ -151,7 +154,7 @@ class _SettingsFontsState extends State<SettingsFonts> {
           ),
           const SizedBox(height: 6),
           Text(
-            'Jumped over the lazy dog. AnymeX gives you rich, adaptive typography with system-wide live text scaling and crisp rendering.',
+            context.l10n.fontPreviewParagraph,
             style: TextStyle(
               fontFamily: currentFont,
               fontSize: 13.5,
@@ -187,7 +190,7 @@ class _SettingsFontsState extends State<SettingsFonts> {
     ];
 
     return AnymeXSectionBuilder(
-      title: 'Global Font Scaling',
+      title: context.l10n.globalFontScaling,
       children: [
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -198,7 +201,7 @@ class _SettingsFontsState extends State<SettingsFonts> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   AnymeXText(
-                    'Font Size Scale',
+                    context.l10n.fontSizeScale,
                     size: 14,
                     color: colors.onSurface,
                   ),
@@ -257,11 +260,11 @@ class _SettingsFontsState extends State<SettingsFonts> {
     final current = themeProvider.appFontFamily;
 
     return AnymeXSectionBuilder(
-      title: 'Font Library',
+      title: context.l10n.fontLibrary,
       children: [
         AnymeXTile(
-          title: 'Linotte',
-          subtitle: 'Default geometric rounded font designed for AnymeX',
+          title: context.l10n.linotte,
+          subtitle: context.l10n.defaultGeometricRoundedFontDesignedFor,
           titleStyle: const TextStyle(
             fontFamily: 'Linotte',
             fontWeight: FontWeight.bold,
@@ -272,8 +275,8 @@ class _SettingsFontsState extends State<SettingsFonts> {
           onTap: () => _applyFont(''),
         ),
         AnymeXTile(
-          title: 'System Font',
-          subtitle: 'Use your device OS default system typeface',
+          title: context.l10n.systemFont,
+          subtitle: context.l10n.useYourDeviceOsDefaultSystem,
           trailing: current == 'System'
               ? Icon(Icons.check_circle_rounded, color: colors.primary)
               : null,
@@ -305,7 +308,7 @@ class _SettingsFontsState extends State<SettingsFonts> {
 
           return AnymeXTile(
             title: font.label,
-            subtitle: 'The quick brown fox jumps over the lazy dog',
+            subtitle: context.l10n.theQuickBrownFoxJumpsOver,
             titleStyle: TextStyle(
               fontFamily: isDownloaded ? font.name : 'Linotte',
               fontWeight: FontWeight.w600,
@@ -334,18 +337,18 @@ class _SettingsFontsState extends State<SettingsFonts> {
     final current = themeProvider.appFontFamily;
 
     return AnymeXSectionBuilder(
-      title: 'Custom Fonts',
+      title: context.l10n.customFonts,
       children: [
         AnymeXTile(
           icon: Icons.add_circle_outline_rounded,
-          title: 'Import Custom Font',
-          subtitle: 'Load your own .ttf or .otf typography files',
+          title: context.l10n.importCustomFont,
+          subtitle: context.l10n.loadYourOwnTtfOrOtf,
           onTap: _importCustomFont,
         ),
         for (final fontName in _customFonts)
           AnymeXTile(
             title: fontName,
-            subtitle: 'The quick brown fox jumps over the lazy dog',
+            subtitle: context.l10n.theQuickBrownFoxJumpsOver,
             titleStyle: TextStyle(
               fontFamily: fontName,
               fontWeight: FontWeight.w600,
@@ -376,9 +379,30 @@ class _SettingsFontsState extends State<SettingsFonts> {
   Widget build(BuildContext context) {
     return GetBuilder<ThemeController>(
       builder: (themeController) {
+        if (widget.embedded) {
+          if (_isLoading) {
+            return const Padding(
+              padding: EdgeInsets.symmetric(vertical: 32),
+              child: Center(child: CircularProgressIndicator()),
+            );
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _buildPreviewCard(),
+              const SizedBox(height: 16),
+              _buildScaleSection(),
+              const SizedBox(height: 16),
+              _buildFontLibrarySection(),
+              const SizedBox(height: 16),
+              _buildCustomFontsSection(),
+            ],
+          );
+        }
+
         return AnymeXScaffold(
           showHeader: true,
-          headerTitle: 'Fonts & Typography',
+          headerTitle: context.l10n.fontsTypography,
           body: Builder(
             builder: (ctx) {
               final headerHeight = AnymeXHeaderScope.of(ctx);

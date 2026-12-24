@@ -120,8 +120,8 @@ class _SettingsDiscordState extends State<SettingsDiscord> {
                     title: context.l10n.watchingAnimePhrasing,
                     currentVal: animeWatching,
                     defaultVal: 'Watching \$anime',
-                    hintText: 'Watching \$anime',
-                    variablesHelp: 'Variables: \$anime, \$episode, \$totalEpisodes',
+                    hintText: context.l10n.watchingAnime2,
+                    variablesHelp: context.l10n.variablesLabel('\$anime, \$episode, \$totalEpisodes'),
                     onSave: (val) {
                       setState(() {
                         animeWatching = val;
@@ -138,8 +138,8 @@ class _SettingsDiscordState extends State<SettingsDiscord> {
                     title: context.l10n.animeDetailsPhrasing,
                     currentVal: animeDetails,
                     defaultVal: 'Viewing \$anime',
-                    hintText: 'Viewing \$anime',
-                    variablesHelp: 'Variables: \$anime',
+                    hintText: context.l10n.viewingAnime,
+                    variablesHelp: context.l10n.variablesLabel('\$anime'),
                     onSave: (val) {
                       setState(() {
                         animeDetails = val;
@@ -156,9 +156,9 @@ class _SettingsDiscordState extends State<SettingsDiscord> {
                     title: context.l10n.readingMangaPhrasing,
                     currentVal: mangaReading,
                     defaultVal: 'Reading \$manga',
-                    hintText: 'Reading \$manga',
+                    hintText: context.l10n.readingManga2,
                     variablesHelp:
-                        'Variables: \$manga, \$chapter, \$page, \$totalPages',
+                        context.l10n.variablesLabel('\$manga, \$chapter, \$page, \$totalPages'),
                     onSave: (val) {
                       setState(() {
                         mangaReading = val;
@@ -175,8 +175,8 @@ class _SettingsDiscordState extends State<SettingsDiscord> {
                     title: context.l10n.mangaDetailsPhrasing,
                     currentVal: mangaDetails,
                     defaultVal: 'Viewing \$manga',
-                    hintText: 'Viewing \$manga',
-                    variablesHelp: 'Variables: \$manga',
+                    hintText: context.l10n.viewingManga,
+                    variablesHelp: context.l10n.variablesLabel('\$manga'),
                     onSave: (val) {
                       setState(() {
                         mangaDetails = val;
@@ -193,8 +193,8 @@ class _SettingsDiscordState extends State<SettingsDiscord> {
                     title: context.l10n.readingNovelPhrasing,
                     currentVal: novelReading,
                     defaultVal: 'Reading \$novel',
-                    hintText: 'Reading \$novel',
-                    variablesHelp: 'Variables: \$novel, \$chapter',
+                    hintText: context.l10n.readingNovel2,
+                    variablesHelp: context.l10n.variablesLabel('\$novel, \$chapter'),
                     onSave: (val) {
                       setState(() {
                         novelReading = val;
@@ -211,8 +211,8 @@ class _SettingsDiscordState extends State<SettingsDiscord> {
                     title: context.l10n.novelDetailsPhrasing,
                     currentVal: novelDetails,
                     defaultVal: 'Viewing \$novel',
-                    hintText: 'Viewing \$novel',
-                    variablesHelp: 'Variables: \$novel',
+                    hintText: context.l10n.viewingNovel,
+                    variablesHelp: context.l10n.variablesLabel('\$novel'),
                     onSave: (val) {
                       setState(() {
                         novelDetails = val;
@@ -229,8 +229,8 @@ class _SettingsDiscordState extends State<SettingsDiscord> {
                     title: context.l10n.browsingPhrasing,
                     currentVal: idleFormat,
                     defaultVal: 'Browsing \$status',
-                    hintText: 'Browsing \$status',
-                    variablesHelp: 'Variables: \$status, \$title',
+                    hintText: context.l10n.browsingStatus,
+                    variablesHelp: context.l10n.variablesLabel('\$status, \$title'),
                     onSave: (val) {
                       setState(() {
                         idleFormat = val;
@@ -284,10 +284,10 @@ class _SettingsDiscordState extends State<SettingsDiscord> {
                 children: [
                   AnymeXText(
                     isDesktop
-                        ? 'Discord Desktop'
+                        ? context.l10n.discordDesktop
                         : (isLoggedIn
-                            ? (userData?.displayName ?? 'Discord User')
-                            : 'Connect Discord'),
+                            ? (userData?.displayName ?? context.l10n.discordUser)
+                            : context.l10n.connectDiscord),
                     variant: TextVariant.bold,
                     size: 16,
                   ),
@@ -308,12 +308,12 @@ class _SettingsDiscordState extends State<SettingsDiscord> {
                       const SizedBox(width: 6),
                       AnymeXText(
                         isDesktop
-                            ? (rpc.isConnected ? 'Connected' : 'Disconnected')
+                            ? (rpc.isConnected ? context.l10n.statusConnected : context.l10n.statusDisconnected)
                             : (isLoggedIn
                                 ? (rpc.isEnabled
-                                    ? 'Rich Presence Active'
-                                    : 'Rich Presence Disabled')
-                                : 'Not Connected'),
+                                    ? context.l10n.richPresenceActive
+                                    : context.l10n.richPresenceDisabled)
+                                : context.l10n.notConnected),
                         color: isLoggedIn && rpc.isEnabled
                             ? const Color(0xFF43B581)
                             : colors.onSurfaceVariant,

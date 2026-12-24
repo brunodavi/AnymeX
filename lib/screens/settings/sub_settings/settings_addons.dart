@@ -12,7 +12,9 @@ import 'package:get/get.dart';
 import 'package:hugeicons/hugeicons.dart';
 
 class SettingsAddons extends StatefulWidget {
-  const SettingsAddons({super.key});
+  final bool embedded;
+
+  const SettingsAddons({super.key, this.embedded = false});
 
   static void push(BuildContext context) => Navigator.of(context).push(
         MaterialPageRoute(builder: (_) => const SettingsAddons()),
@@ -54,7 +56,7 @@ class _SettingsAddonsState extends State<SettingsAddons> {
       await _addonManager.checkForUpdates();
       snackBar(Get.context!.l10n.updateCheckComplete);
     } catch (e) {
-      errorSnackBar('Failed to check for updates: $e');
+      errorSnackBar(Get.context!.l10n.failedToCheckForUpdates2(e.toString()));
     } finally {
       if (mounted) setState(() => _isCheckingUpdates = false);
     }
@@ -63,9 +65,9 @@ class _SettingsAddonsState extends State<SettingsAddons> {
   Future<void> _installAddon(Addon addon) async {
     try {
       await addon.install();
-      successSnackBar('${addon.name} installed successfully');
+      successSnackBar(Get.context!.l10n.installedSuccessfully(addon.name.toString()));
     } catch (e) {
-      errorSnackBar('Failed to install ${addon.name}: $e');
+      errorSnackBar(Get.context!.l10n.failedToInstall(addon.name.toString(), e.toString()));
       print(e);
     }
     if (mounted) setState(() {});
@@ -74,9 +76,9 @@ class _SettingsAddonsState extends State<SettingsAddons> {
   Future<void> _updateAddon(Addon addon) async {
     try {
       await addon.update();
-      successSnackBar('${addon.name} updated successfully');
+      successSnackBar(Get.context!.l10n.updatedSuccessfully2(addon.name.toString()));
     } catch (e) {
-      errorSnackBar('Failed to update ${addon.name}: $e');
+      errorSnackBar(Get.context!.l10n.failedToUpdate(addon.name.toString(), e.toString()));
       print(e);
     }
     if (mounted) setState(() {});
@@ -86,16 +88,16 @@ class _SettingsAddonsState extends State<SettingsAddons> {
     showDialog<bool>(
       context: context,
       builder: (ctx) => AnymeXDialog(
-        title: 'Uninstall ${addon.name}',
+        title: context.l10n.uninstall2(addon.name.toString()),
         message:
-            'Are you sure you want to uninstall ${addon.name}? This will delete the downloaded binary.',
+            context.l10n.areYouSureYouWant4(addon.name),
         confirmText: context.l10n.uninstall,
         onConfirm: () async {
           try {
             await addon.uninstall();
-            snackBar('${addon.name} uninstalled');
+            snackBar(Get.context!.l10n.uninstalled(addon.name.toString()));
           } catch (e) {
-            errorSnackBar('Failed to uninstall ${addon.name}: $e');
+            errorSnackBar(Get.context!.l10n.failedToUninstall(addon.name.toString(), e.toString()));
             print(e);
           }
           if (mounted) setState(() {});
@@ -106,7 +108,29 @@ class _SettingsAddonsState extends State<SettingsAddons> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = context.colors;
+    final theme = Theme.of(context).colorScheme;
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildInfoBanner(theme),
+        const SizedBox(height: 20),
+        AnymeXSectionBuilder(
+          title: context.l10n.availableAddOns,
+          children: _addonManager.addons.map((addon) {
+            if (addon is TorrServerAddon) {
+              return _buildTorrServerTile(context, addon, theme);
+            }
+            return _buildGenericAddonTile(context, addon, theme);
+          }).toList(),
+        ),
+        const SizedBox(height: 20),
+        _buildQuickActions(theme),
+      ],
+    );
+
+    if (widget.embedded) {
+      return content;
+    }
 
     return AnymeXScaffold(
       showHeader: true,
@@ -119,24 +143,7 @@ class _SettingsAddonsState extends State<SettingsAddons> {
             16.0,
             32.0,
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _buildInfoBanner(theme),
-              const SizedBox(height: 20),
-              AnymeXSectionBuilder(
-                title: context.l10n.availableAddOns,
-                children: _addonManager.addons.map((addon) {
-                  if (addon is TorrServerAddon) {
-                    return _buildTorrServerTile(context, addon, theme);
-                  }
-                  return _buildGenericAddonTile(context, addon, theme);
-                }).toList(),
-              ),
-              const SizedBox(height: 20),
-              _buildQuickActions(theme),
-            ],
-          ),
+          child: content,
         ),
       ),
     );
@@ -232,7 +239,7 @@ class _SettingsAddonsState extends State<SettingsAddons> {
                 ),
                 const SizedBox(width: 6),
                 AnymeXText(
-                  isInstalled ? 'Installed' : 'Not Installed',
+                  isInstalled ? context.l10n.extensionsInstalled : context.l10n.notInstalled,
                   variant: TextVariant.semiBold,
                   size: 12,
                   color: isInstalled ? theme.onSurface : theme.onSurfaceVariant,
@@ -247,8 +254,8 @@ class _SettingsAddonsState extends State<SettingsAddons> {
                   const SizedBox(width: 6),
                   AnymeXText(
                     isRunning
-                        ? 'Running${port != null ? ' (:$port)' : ''}'
-                        : 'Stopped',
+                        ? '${context.l10n.addonRunning}${port != null ? ' (:$port)' : ''}'
+                        : context.l10n.addonStopped,
                     variant: TextVariant.semiBold,
                     size: 12,
                     color: isRunning ? Colors.green : theme.onSurfaceVariant,
@@ -301,7 +308,7 @@ class _SettingsAddonsState extends State<SettingsAddons> {
                         AnymeXText(
                           progress > 0
                               ? '${(progress * 100).toStringAsFixed(0)}%'
-                              : 'Preparing...',
+                              : context.l10n.preparingEllipsis,
                           size: 12.5,
                           variant: TextVariant.bold,
                           color: theme.primary,
@@ -346,7 +353,7 @@ class _SettingsAddonsState extends State<SettingsAddons> {
                           color: theme.onPrimary, size: 20),
                       const SizedBox(width: 8),
                       AnymeXText(
-                        'Install ${addon.name}',
+                        context.l10n.install(addon.name),
                         variant: TextVariant.bold,
                         color: theme.onPrimary,
                         size: 15,
@@ -423,7 +430,7 @@ class _SettingsAddonsState extends State<SettingsAddons> {
                 ),
                 const SizedBox(width: 6),
                 AnymeXText(
-                  isInstalled ? 'Installed' : 'Not Installed',
+                  isInstalled ? context.l10n.extensionsInstalled : context.l10n.notInstalled,
                   variant: TextVariant.semiBold,
                   size: 12,
                   color: isInstalled ? theme.onSurface : theme.onSurfaceVariant,
@@ -457,7 +464,7 @@ class _SettingsAddonsState extends State<SettingsAddons> {
                           color: theme.onPrimary, size: 20),
                       const SizedBox(width: 8),
                       AnymeXText(
-                        'Install ${addon.name}',
+                        context.l10n.install(addon.name),
                         variant: TextVariant.bold,
                         color: theme.onPrimary,
                         size: 15,
@@ -487,7 +494,7 @@ class _SettingsAddonsState extends State<SettingsAddons> {
                           color: theme.error, size: 20),
                       const SizedBox(width: 8),
                       AnymeXText(
-                        'Uninstall ${addon.name}',
+                        context.l10n.uninstallName(addon.name),
                         variant: TextVariant.bold,
                         color: theme.error,
                         size: 15,

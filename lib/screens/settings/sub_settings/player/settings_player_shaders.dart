@@ -17,6 +17,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:anymex/l10n/l10n_extension.dart';
 
 class SettingsPlayerShaders extends StatefulWidget {
   final bool isModal;
@@ -35,100 +36,100 @@ class _SettingsPlayerShadersState extends State<SettingsPlayerShaders> {
   final settings = Get.find<Settings>();
   final _isDownloading = false.obs;
   final _downloadProgress = 0.0.obs;
-  final _currentStatus = 'Connecting…'.obs;
+  final _currentStatus = Get.context!.l10n.connectingEllipsis.obs;
   final _shadersDownloaded = false.obs;
   final _enableShaders = false.obs;
   final _defaultColorProfile = 'natural'.obs;
   final _defaultShader = 'Default'.obs;
   Dio? _dio;
 
-  static const List<({String id, String title, String sub})> _modeDefs = [
-    (id: 'A', title: 'Mode A', sub: 'Sharpen soft lines'),
-    (id: 'B', title: 'Mode B', sub: 'Gentle, keeps grain'),
-    (id: 'C', title: 'Mode C', sub: 'Denoise, upscale'),
-    (id: 'A+A', title: 'Mode A+A', sub: 'Sharper · heavier'),
-    (id: 'B+B', title: 'Mode B+B', sub: 'Gentle · heavier'),
-    (id: 'C+A', title: 'Mode C+A', sub: 'Clean, then sharpen'),
+  static final List<({String id, String title, String sub})> _modeDefs = [
+    (id: 'A', title: Get.context!.l10n.modeA, sub: Get.context!.l10n.sharpenSoftLines),
+    (id: 'B', title: Get.context!.l10n.modeB, sub: Get.context!.l10n.gentleKeepsGrain),
+    (id: 'C', title: Get.context!.l10n.modeC, sub: Get.context!.l10n.denoiseUpscale),
+    (id: 'A+A', title: Get.context!.l10n.modeAA, sub: Get.context!.l10n.sharperHeavier),
+    (id: 'B+B', title: Get.context!.l10n.modeBB, sub: Get.context!.l10n.gentleHeavier),
+    (id: 'C+A', title: Get.context!.l10n.modeCA, sub: Get.context!.l10n.cleanThenSharpen),
   ];
 
-  static const List<({String key, String title, Color c1, Color c2, Color c3})>
+  static final List<({String key, String title, Color c1, Color c2, Color c3})>
       _presetDefs = [
     (
       key: 'natural',
-      title: 'Natural',
-      c1: Color(0xFF8FB1A3),
-      c2: Color(0xFFE7C9A1),
-      c3: Color(0xFF5E6F9A),
+      title: Get.context!.l10n.natural,
+      c1: const Color(0xFF8FB1A3),
+      c2: const Color(0xFFE7C9A1),
+      c3: const Color(0xFF5E6F9A),
     ),
     (
       key: 'vivid',
-      title: 'Vivid',
-      c1: Color(0xFFFF6B8B),
-      c2: Color(0xFFFFC857),
-      c3: Color(0xFF3DDBD9),
+      title: Get.context!.l10n.vivid,
+      c1: const Color(0xFFFF6B8B),
+      c2: const Color(0xFFFFC857),
+      c3: const Color(0xFF3DDBD9),
     ),
     (
       key: 'cinema',
-      title: 'Cinema',
-      c1: Color(0xFF1F3A4D),
-      c2: Color(0xFFC98B4E),
-      c3: Color(0xFF0E0E14),
+      title: Get.context!.l10n.cinema,
+      c1: const Color(0xFF1F3A4D),
+      c2: const Color(0xFFC98B4E),
+      c3: const Color(0xFF0E0E14),
     ),
     (
       key: 'anime_soft',
-      title: 'Soft',
-      c1: Color(0xFFC9B8E8),
-      c2: Color(0xFFF3D3D0),
-      c3: Color(0xFFA9D6CE),
+      title: Get.context!.l10n.soft,
+      c1: const Color(0xFFC9B8E8),
+      c2: const Color(0xFFF3D3D0),
+      c3: const Color(0xFFA9D6CE),
     ),
     (
       key: 'warm',
-      title: 'Warm',
-      c1: Color(0xFFE8895B),
-      c2: Color(0xFFF2C879),
-      c3: Color(0xFF8E4B3A),
+      title: Get.context!.l10n.warm,
+      c1: const Color(0xFFE8895B),
+      c2: const Color(0xFFF2C879),
+      c3: const Color(0xFF8E4B3A),
     ),
     (
       key: 'cool',
-      title: 'Cool',
-      c1: Color(0xFF5B8DEF),
-      c2: Color(0xFF9FD3F0),
-      c3: Color(0xFF2E3A6B),
+      title: Get.context!.l10n.cool,
+      c1: const Color(0xFF5B8DEF),
+      c2: const Color(0xFF9FD3F0),
+      c3: const Color(0xFF2E3A6B),
     ),
     (
       key: 'anime_4k',
-      title: 'Anime 4K',
-      c1: Color(0xFF7B61FF),
-      c2: Color(0xFFFF6584),
-      c3: Color(0xFF43E6D5),
+      title: Get.context!.l10n.anime4k,
+      c1: const Color(0xFF7B61FF),
+      c2: const Color(0xFFFF6584),
+      c3: const Color(0xFF43E6D5),
     ),
     (
       key: 'cinema_hdr',
-      title: 'Cinema HDR',
-      c1: Color(0xFF1A2A3A),
-      c2: Color(0xFFE5A93C),
-      c3: Color(0xFFFF5722),
+      title: Get.context!.l10n.cinemaHdr,
+      c1: const Color(0xFF1A2A3A),
+      c2: const Color(0xFFE5A93C),
+      c3: const Color(0xFFFF5722),
     ),
     (
       key: 'vivid_pop',
-      title: 'Vivid Pop',
-      c1: Color(0xFFFF2A6D),
-      c2: Color(0xFF05D9E8),
-      c3: Color(0xFFF3E600),
+      title: Get.context!.l10n.vividPop,
+      c1: const Color(0xFFFF2A6D),
+      c2: const Color(0xFF05D9E8),
+      c3: const Color(0xFFF3E600),
     ),
     (
       key: 'dark',
-      title: 'Dark',
-      c1: Color(0xFF212121),
-      c2: Color(0xFF37474F),
-      c3: Color(0xFF121212),
+      title: Get.context!.l10n.dark,
+      c1: const Color(0xFF212121),
+      c2: const Color(0xFF37474F),
+      c3: const Color(0xFF121212),
     ),
     (
       key: 'grayscale',
-      title: 'Grayscale',
-      c1: Color(0xFF424242),
-      c2: Color(0xFF757575),
-      c3: Color(0xFFBDBDBD),
+      title: Get.context!.l10n.grayscale,
+      c1: const Color(0xFF424242),
+      c2: const Color(0xFF757575),
+      c3: const Color(0xFFBDBDBD),
     ),
   ];
 
@@ -161,11 +162,11 @@ class _SettingsPlayerShadersState extends State<SettingsPlayerShaders> {
   Future<void> _downloadShaders() async {
     _isDownloading.value = true;
     _downloadProgress.value = 0.0;
-    _currentStatus.value = 'Connecting…';
+    _currentStatus.value = context.l10n.connectingEllipsis;
 
     try {
       await Future.delayed(const Duration(milliseconds: 200));
-      _currentStatus.value = 'Downloading shaders…';
+      _currentStatus.value = context.l10n.downloadingShaders;
       _downloadProgress.value = 0.10;
 
       final shadersPath = await PlayerShaders.getShaderBasePath();
@@ -187,7 +188,7 @@ class _SettingsPlayerShadersState extends State<SettingsPlayerShaders> {
         },
       );
 
-      _currentStatus.value = 'Extracting files…';
+      _currentStatus.value = context.l10n.extractingFiles;
       _downloadProgress.value = 0.75;
 
       final bytes = await tempFile.readAsBytes();
@@ -205,7 +206,7 @@ class _SettingsPlayerShadersState extends State<SettingsPlayerShaders> {
         await tempFile.delete();
       }
 
-      _currentStatus.value = 'Finishing up…';
+      _currentStatus.value = context.l10n.finishingUp;
       _downloadProgress.value = 1.0;
       _isDownloading.value = false;
       _shadersDownloaded.value = true;
@@ -221,7 +222,7 @@ class _SettingsPlayerShadersState extends State<SettingsPlayerShaders> {
     _dio?.close(force: true);
     _isDownloading.value = false;
     _downloadProgress.value = 0.0;
-    _currentStatus.value = 'Connecting…';
+    _currentStatus.value = context.l10n.connectingEllipsis;
   }
 
   String _extractModeFromShader(String shader) {
@@ -335,7 +336,7 @@ class _SettingsPlayerShadersState extends State<SettingsPlayerShaders> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         AnymeXSectionBuilder(
-          title: 'Anime4K Engine',
+          title: context.l10n.anime4kEngine,
                 children: [
                   Obx(() {
                     if (!_shadersDownloaded.value) {
@@ -383,7 +384,7 @@ class _SettingsPlayerShadersState extends State<SettingsPlayerShaders> {
                                       ),
                                       const SizedBox(height: 4),
                                       AnymeXText(
-                                        'High-quality real-time upscaling & line reconstruction GLSL shaders (~1.2 MB).',
+                                        context.l10n.highQualityRealTimeUpscaling,
                                         style: TextStyle(
                                           fontSize: 13,
                                           color: colors.onSurfaceVariant,
@@ -408,7 +409,7 @@ class _SettingsPlayerShadersState extends State<SettingsPlayerShaders> {
                                   ),
                                   alignment: Alignment.center,
                                   child: AnymeXText.semiBold(
-                                    'Download now',
+                                    context.l10n.downloadNow,
                                     style: TextStyle(
                                       fontSize: 15,
                                       color: colors.onPrimary,
@@ -475,9 +476,9 @@ class _SettingsPlayerShadersState extends State<SettingsPlayerShaders> {
                     }
 
                     return AnymeXTile.toggle(
-                      title: 'Anime4K shaders',
+                      title: context.l10n.anime4kShaders2,
                       subtitle:
-                          'Enable real-time neural upscaling during playback',
+                          context.l10n.enableRealTimeNeuralUpscaling,
                       value: _enableShaders.value,
                       onChanged: (val) {
                         _enableShaders.value = val;
@@ -492,13 +493,13 @@ class _SettingsPlayerShadersState extends State<SettingsPlayerShaders> {
               ),
               const SizedBox(height: 16),
               AnymeXSectionBuilder(
-                title: 'Device Performance Tier',
+                title: context.l10n.devicePerformanceTier,
                 children: [
                   AnymeXSegmentedButtonGroup<String>(
                     selected: settings.selectedProfile,
-                    items: const [
-                      (value: 'MID-END', title: 'Mid-range', icon: null),
-                      (value: 'HIGH-END', title: 'High-end', icon: null),
+                    items: [
+                      (value: 'MID-END', title: context.l10n.midRange, icon: null),
+                      (value: 'HIGH-END', title: context.l10n.highEnd, icon: null),
                     ],
                     onSelected: _selectTier,
                   ),
@@ -513,7 +514,7 @@ class _SettingsPlayerShadersState extends State<SettingsPlayerShaders> {
                       ),
                     ),
                     child: AnymeXText(
-                      'Mid-range: Optimized for mobile devices, integrated GPUs, and handhelds.\nHigh-end: Full pass line reconstruction and sharpening for dedicated desktop GPUs.',
+                      context.l10n.midRangeOptimizedForMobile,
                       style: TextStyle(
                         color: colors.onSurfaceVariant,
                         fontSize: 12,
@@ -525,7 +526,7 @@ class _SettingsPlayerShadersState extends State<SettingsPlayerShaders> {
               ),
               const SizedBox(height: 16),
               AnymeXSectionBuilder(
-                title: 'Shader Mode',
+                title: context.l10n.shaderMode,
                 children: [
                   Obx(() {
                     final current = _defaultShader.value;
@@ -578,7 +579,7 @@ class _SettingsPlayerShadersState extends State<SettingsPlayerShaders> {
                                         CrossAxisAlignment.start,
                                     children: [
                                       AnymeXText.semiBold(
-                                        'Default · no shader',
+                                        context.l10n.defaultNoShader,
                                         style: TextStyle(
                                           fontSize: 15,
                                           color: isDefault
@@ -587,7 +588,7 @@ class _SettingsPlayerShadersState extends State<SettingsPlayerShaders> {
                                         ),
                                       ),
                                       AnymeXText(
-                                        'Native source without upscaling',
+                                        context.l10n.nativeSourceWithoutUpscaling,
                                         style: TextStyle(
                                           fontSize: 12,
                                           color: isDefault
@@ -676,7 +677,7 @@ class _SettingsPlayerShadersState extends State<SettingsPlayerShaders> {
               ),
               const SizedBox(height: 16),
               AnymeXSectionBuilder(
-                title: 'Color Preset',
+                title: context.l10n.colorPreset,
                 children: [
                   Obx(() {
                     final currentProfile = _defaultColorProfile.value;
@@ -783,7 +784,7 @@ class _SettingsPlayerShadersState extends State<SettingsPlayerShaders> {
                   children: [
                     const SizedBox(height: 16),
                     AnymeXSectionBuilder(
-                      title: 'Desktop Playback Keybindings',
+                      title: context.l10n.desktopPlaybackKeybindings,
                       children: [
                         _buildKeybindingItem('CTRL + 1', 'Anime4K: Mode A'),
                         _buildKeybindingItem('CTRL + 2', 'Anime4K: Mode B'),
@@ -792,7 +793,7 @@ class _SettingsPlayerShadersState extends State<SettingsPlayerShaders> {
                         _buildKeybindingItem('CTRL + 5', 'Anime4K: Mode B+B'),
                         _buildKeybindingItem('CTRL + 6', 'Anime4K: Mode C+A'),
                         _buildKeybindingItem(
-                            'CTRL + 0', 'Reset (Clear Shaders)'),
+                            'CTRL + 0', context.l10n.resetClearShaders),
                       ],
                     ),
                   ],
@@ -807,7 +808,7 @@ class _SettingsPlayerShadersState extends State<SettingsPlayerShaders> {
 
     return AnymeXScaffold(
       showHeader: !widget.isModal,
-      headerTitle: 'Shaders & Colors',
+      headerTitle: context.l10n.shadersColors,
       body: Builder(
         builder: (ctx) => SingleChildScrollView(
           padding: EdgeInsets.fromLTRB(

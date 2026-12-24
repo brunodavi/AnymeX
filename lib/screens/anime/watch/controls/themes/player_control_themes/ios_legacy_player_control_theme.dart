@@ -95,7 +95,7 @@ class IosLegacyPlayerControlTheme extends PlayerControlTheme {
                 AnymeXText(
                   controller.currentEpisode.value.title ??
                       controller.itemName ??
-                      'Unknown Title',
+                      context.l10n.unknownTitle,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.titleSmall?.copyWith(
@@ -110,7 +110,7 @@ class IosLegacyPlayerControlTheme extends PlayerControlTheme {
                   children: [
                     _IosLegacyGlassTag(
                       text: controller.currentEpisode.value.number == 'Offline'
-                          ? 'Offline'
+                          ? context.l10n.offlineLabel
                           : 'Episode ${controller.currentEpisode.value.number}',
                     ),
                     if (((controller.anilistData.title == '?'
@@ -380,10 +380,18 @@ class IosLegacyPlayerControlTheme extends PlayerControlTheme {
     final Map<String, dynamic> buttonConfigs =
         Map<String, dynamic>.from(decodedConfig['buttonConfigs'] ?? {});
 
-    bool isVisible(String id) => id == 'torrent'
-        ? (controller.isTorrentStream.value &&
-            ((buttonConfigs[id]?['visible'] as bool?) ?? true))
-        : ((buttonConfigs[id]?['visible'] as bool?) ?? true);
+    bool isVisible(String id) {
+      if ((id == 'shaders' || id == 'sync_subs') && controller.isNativePlayer) {
+        return false;
+      }
+      if (id == 'airplay' && (!Platform.isIOS || !controller.isNativePlayer)) {
+        return false;
+      }
+      return id == 'torrent'
+          ? (controller.isTorrentStream.value &&
+              ((buttonConfigs[id]?['visible'] as bool?) ?? true))
+          : ((buttonConfigs[id]?['visible'] as bool?) ?? true);
+    }
 
     final Map<String, Widget> buttonWidgets = {
       'playlist': ControlButton(
@@ -395,17 +403,17 @@ class IosLegacyPlayerControlTheme extends PlayerControlTheme {
         tooltip: context.l10n.playlist,
         compact: true,
       ),
-      'torrent': ControlButton(
-        icon: Icons.folder_zip_rounded,
-        onPressed: () => controller.isTorrentFilesPaneOpened.value =
-            !controller.isTorrentFilesPaneOpened.value,
-        tooltip: context.l10n.torrentFiles,
-        compact: true,
-      ),
       'shaders': ControlButton(
         icon: Icons.tune_rounded,
         onPressed: () => controller.openColorProfileBottomSheet(context),
         tooltip: context.l10n.shadersColorProfiles,
+        compact: true,
+      ),
+      'airplay': ControlButton(
+        icon: Icons.airplay_rounded,
+        onPressed: () => controller.showAirPlayPicker(),
+        tooltip: controller.airPlayDeviceName.value ?? 'AirPlay',
+        isPrimary: controller.isAirplayConnected.value,
         compact: true,
       ),
       'source': ControlButton(
@@ -895,9 +903,8 @@ class _IosLegacyUnlockButtonState extends State<_IosLegacyUnlockButton>
                     },
                   ),
                   const SizedBox(width: 10),
-                  const AnymeXText(
-                    'Hold to Unlock',
-                    style: TextStyle(
+                  AnymeXText(context.l10n.holdToUnlock,
+                    style: const TextStyle(
                       color: Colors.white,
                       fontSize: 12,
                       fontWeight: FontWeight.w600,

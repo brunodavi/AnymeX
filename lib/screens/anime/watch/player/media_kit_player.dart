@@ -2,11 +2,14 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' show ImageFilter;
 
+import 'package:anymex/controllers/settings/settings.dart';
 import 'package:anymex/screens/anime/watch/chapters/models/playback_chapter.dart';
 import 'package:anymex/utils/logger.dart';
 import 'package:anymex/utils/player_core_visual_settings.dart';
 import 'package:flutter/material.dart';
+import 'package:get/get.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
@@ -488,15 +491,74 @@ class MediaKitPlayer extends base.BasePlayer {
   }) {
     if (_isDisposed) return const SizedBox.shrink();
 
-    return Video(
-      filterQuality: FilterQuality.low,
-      controls: null,
-      controller: _videoController,
-      fit: fit ?? BoxFit.contain,
-      resumeUponEnteringForegroundMode: true,
-      subtitleViewConfiguration:
-          SubtitleViewConfiguration(visible: config.useLibass),
-    );
+    return Obx(() {
+      final ambient = Get.isRegistered<Settings>() &&
+          Get.find<Settings>().ambientMode.value;
+
+      final primaryVideo = Video(
+        filterQuality: FilterQuality.low,
+        controls: null,
+        controller: _videoController,
+        fit: fit ?? BoxFit.contain,
+        fill: ambient ? Colors.transparent : Colors.black,
+        resumeUponEnteringForegroundMode: true,
+        subtitleViewConfiguration:
+            SubtitleViewConfiguration(visible: config.useLibass),
+      );
+
+      if (!ambient) return primaryVideo;
+
+      return ColoredBox(
+        color: Colors.black,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            IgnorePointer(
+              child: ClipRect(
+                child: ValueListenableBuilder<int?>(
+                  valueListenable: _videoController.id,
+                  builder: (context, textureId, _) {
+                    if (textureId == null) return const SizedBox.shrink();
+                    return ValueListenableBuilder<Rect?>(
+                      valueListenable: _videoController.rect,
+                      builder: (context, rect, _) {
+                        if (rect == null ||
+                            rect.width <= 0 ||
+                            rect.height <= 0) {
+                          return const SizedBox.shrink();
+                        }
+                        return Opacity(
+                          opacity: 0.45,
+                          child: ImageFiltered(
+                            imageFilter: ImageFilter.blur(
+                              sigmaX: 48,
+                              sigmaY: 48,
+                              tileMode: TileMode.decal,
+                            ),
+                            child: FittedBox(
+                              fit: BoxFit.cover,
+                              child: SizedBox(
+                                width: rect.width,
+                                height: rect.height,
+                                child: Texture(
+                                  textureId: textureId,
+                                  filterQuality: FilterQuality.low,
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    );
+                  },
+                ),
+              ),
+            ),
+            primaryVideo,
+          ],
+        ),
+      );
+    });
   }
 
   @override

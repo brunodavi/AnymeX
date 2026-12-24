@@ -29,6 +29,9 @@ class FetchDetailsParams {
 class UpdateListEntryParams {
   String listId;
   List<String>? syncIds;
+
+  /// Normalized 0-100 score. Each service converts it to its own format
+  /// (MAL/Simkl expect 1-10, AniList uses the user's score format).
   double? score;
   String? status;
   int? progress;
@@ -37,6 +40,12 @@ class UpdateListEntryParams {
   DateTime? completedAt;
   bool? isPrivate;
   int? season;
+  List<String>? listTags;
+  List<String>? customLists;
+
+  /// Whether a successful update should also be mirrored to other connected
+  /// services. Set to false when this update is itself a cross-service sync.
+  bool crossSync;
 
   UpdateListEntryParams({
     required this.listId,
@@ -49,5 +58,8 @@ class UpdateListEntryParams {
     this.completedAt,
     this.isPrivate,
     this.season,
+    this.listTags,
+    this.customLists,
+    this.crossSync = true,
   });
 }

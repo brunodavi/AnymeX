@@ -14,8 +14,6 @@ import 'package:anymex/widgets/common/anymex_scaffold.dart';
 import 'package:anymex/widgets/common/custom_tiles.dart';
 import 'package:anymex/widgets/dialogs/donation_dialog.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:hugeicons/hugeicons.dart';
 import 'package:super_sliver_list/super_sliver_list.dart';
 
 class SettingsPage extends StatefulWidget {
@@ -151,8 +149,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     badge: item.title == 'App Language'
                         ? AnymeXBadge.newBadge(context)
                         : null,
-                    subtitle:
-                        settingsLabel(context.l10n, item.section ?? category),
+                    subtitle: settingsLabel(context.l10n, item.section ?? category),
                     onTap: () async {
                       final builder = SettingsRegistry.categoryRoutes[category];
                       if (builder != null) {
@@ -188,18 +185,6 @@ class _SettingsPageState extends State<SettingsPage> {
                   description: settingsLabel(context.l10n, cat.description),
                   destination: cat.destination,
                   badge: cat.id == 'common' ? AnymeXBadge.newBadge(context) : null,
-                ),
-              if (entry.key == 'About & Support')
-                Builder(
-                  builder: (tileContext) => _buildTile(
-                    icon: HugeIcons.strokeRoundedBug01,
-                    title: context.l10n.test,
-                    description: context.l10n.debugStuffs,
-                    customTap: () async {
-                      final file = await rootBundle.loadString('.env');
-                      print('ENV FILE CONTENTS:\n$file');
-                    },
-                  ),
                 ),
             ],
           ),

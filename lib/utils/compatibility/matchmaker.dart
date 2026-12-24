@@ -240,7 +240,7 @@ class Matchmaker {
       HeuristicDetail(
         key: 'perfectAnime',
         title: Get.context!.l10n.commonPerfectAnime,
-        description: 'Based on anime you\'ve scored as 10/10.',
+        description: Get.context!.l10n.basedOnAnimeScoredTen,
         score: perfectScore,
         weight: _perfectAnimeWeight,
         mediaItems: commonPerfectAnime,
@@ -422,7 +422,7 @@ class Matchmaker {
       HeuristicDetail(
         key: 'perfectManga',
         title: Get.context!.l10n.commonPerfectManga,
-        description: 'Based on manga you\'ve scored as 10/10.',
+        description: Get.context!.l10n.basedOnMangaScoredTen,
         score: perfectScore,
         weight: _perfectMangaWeight,
         mediaItems: commonPerfectManga,
@@ -471,7 +471,7 @@ class Matchmaker {
       );
 
   static String _watchStatsDesc(AnimeStats a, AnimeStats b) {
-    return '${_parseI(a.animeCount)} vs ${_parseI(b.animeCount)} anime';
+    return Get.context!.l10n.countVsCountAnime(_parseI(a.animeCount), _parseI(b.animeCount));
   }
 
   static String _releaseYearDesc(List<YearStat> aYears, List<YearStat> bYears) {
@@ -479,7 +479,7 @@ class Matchmaker {
     final bTop = _topDecade(bYears);
     return aTop != null && bTop != null
         ? '${_decadeLabel(aTop)} vs ${_decadeLabel(bTop)}'
-        : 'Decades comparison';
+        : Get.context!.l10n.decadesComparison;
   }
 
   static double _mangaReadStats(MangaStats a, MangaStats b) => _computeStatsSimilarity(
@@ -494,7 +494,7 @@ class Matchmaker {
       );
 
   static String _mangaReadStatsDesc(MangaStats a, MangaStats b) {
-    return '${_parseI(a.mangaCount)} vs ${_parseI(b.mangaCount)} entries';
+    return Get.context!.l10n.countVsCountEntries(_parseI(a.mangaCount), _parseI(b.mangaCount));
   }
  
 
@@ -623,7 +623,7 @@ class Matchmaker {
         final deltaStrB = hasDataB ? '${deltaB >= 0 ? '+' : ''}${deltaB.toStringAsFixed(2)}' : '-';
 
         cards.add(HeuristicCardData(
-          title: '${decade}s',
+          title: Get.context!.l10n.decadeFormat(decade),
           rows: [
             StatComparisonRow(user1Value: propStrA, label: Get.context!.l10n.proportionOfTotalTimeWatched, user2Value: propStrB),
             StatComparisonRow(user1Value: deltaStrA, label: Get.context!.l10n.differenceFromOwnMeanScore, user2Value: deltaStrB),
@@ -1043,7 +1043,7 @@ class Matchmaker {
         if (commonIds.contains(id) && !map.containsKey(id)) map[id] = m;
       }
     }
-    return commonIds.map((id) => map[id] ?? FavouriteMedia(id: '$id', title: 'Media #$id')).toList();
+    return commonIds.map((id) => map[id] ?? FavouriteMedia(id: '$id', title: Get.context!.l10n.mediaWithId(id.toString()))).toList();
   }
 
   static Map<int, _DecadeData> _stackYearsIntoDecades(List<YearStat> years) {

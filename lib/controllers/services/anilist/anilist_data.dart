@@ -188,7 +188,7 @@ class AnilistData extends GetxController implements BaseService, OnlineService {
                         : itemWidth * 2 + 15,
                     child: ImageButton(
                       height: buttonHeight,
-                      subText: 'Calendar, AI Picks and more',
+                      subText: Get.context!.l10n.calendarAiPicksAndMore,
                       buttonText: context.l10n.otherUpper,
                       borderRadius: 16.multiplyRadius(),
                       backgroundImage: otherButtonMedia?.cover ?? '',
@@ -231,6 +231,26 @@ class AnilistData extends GetxController implements BaseService, OnlineService {
                     : ItemType.anime,
               );
             }).toList(),
+          );
+        }),
+        Obx(() {
+          if (!anilistAuth.isLoggedIn.value) return const SizedBox.shrink();
+          final animeCustom = anilistAuth.animeCustomLists.value;
+          final mangaCustom = anilistAuth.mangaCustomLists.value;
+          final hasProfileLists = anilistAuth.hasProfileCustomListsLoaded.value;
+          final resolved = settings.resolveAnilistCustomListsMap(
+            animeCustom,
+            mangaCustom,
+            extraAnimeNames: anilistAuth.profileAnimeCustomLists.toList(),
+            extraMangaNames: anilistAuth.profileMangaCustomLists.toList(),
+            preferExtraNamesOnly: hasProfileLists,
+          );
+          return buildScopedHomeListCarousels(
+            context,
+            resolvedMap: resolved,
+            animeLists: animeCustom,
+            mangaLists: mangaCustom,
+            variant: DataVariant.anilist,
           );
         }),
       ],
@@ -276,51 +296,75 @@ class AnilistData extends GetxController implements BaseService, OnlineService {
     ].obs;
   }
 
+  List<Widget> _buildOrderedCarousels(
+    CarouselSection section,
+    Map<String, Widget Function()> builders,
+  ) {
+    final settings = Get.find<Settings>();
+    return [
+      for (final item in settings.carouselsFor(section))
+        if (item.enabled && builders[item.id] != null) builders[item.id]!(),
+    ];
+  }
+
   @override
   RxList<Widget> animeWidgets(BuildContext context) {
-    return [
-      buildBigCarousel(trendingAnimes, false),
-      buildSection('Recently Updated', recentlyUpdatedAnimes),
-      buildSection('Trending Anime', trendingAnimes),
-      buildSection('Popular Anime', popularAnimes),
-      buildSection('Recently Completed', latestAnimes),
-      buildSection('Upcoming Anime', upcomingAnimes),
-      // Underrated Anime section at the bottom (filtered for logged-in users)
-      Obx(() {
-        final filteredList = communityService.getFilteredCommunityAnimes();
-        if (filteredList.isEmpty) {
-          return const SizedBox.shrink();
-        }
-        return buildUnderratedSection('Community Recommendations', filteredList,
-            onSeeAll: () => navigate(() => const CommunityRecommendationsPage(
-                  category: 'anime',
-                  type: ItemType.anime,
-                )));
-      }),
-    ].obs;
+    return _buildOrderedCarousels(CarouselSection.anilistAnime, {
+      'Big Carousel': () => buildBigCarousel(trendingAnimes, false),
+      'Recently Updated': () =>
+          buildSection('Recently Updated', recentlyUpdatedAnimes),
+      'Trending Anime': () => buildSection('Trending Anime', trendingAnimes),
+      'Popular Anime': () => buildSection('Popular Anime', popularAnimes),
+      'Recently Completed': () =>
+          buildSection('Recently Completed', latestAnimes),
+      'Upcoming Anime': () => buildSection('Upcoming Anime', upcomingAnimes),
+      'Community Recommendations': () => Obx(() {
+            final filteredList = communityService.getFilteredCommunityAnimes();
+            if (filteredList.isEmpty) {
+              return const SizedBox.shrink();
+            }
+            return buildUnderratedSection(
+              'Community Recommendations',
+              filteredList,
+              onSeeAll: () => navigate(() => const CommunityRecommendationsPage(
+                    category: 'anime',
+                    type: ItemType.anime,
+                  )),
+            );
+          }),
+    }).obs;
   }
 
   @override
   RxList<Widget> mangaWidgets(BuildContext context) {
     return [
-      buildBigCarousel(trendingMangas, true),
-      buildMangaSection('Trending Manga', trendingMangas),
-      buildMangaSection('Latest Manga', latestMangas),
-      buildMangaSection('Popular Manga', popularMangas),
-      buildMangaSection('More Popular Manga', morePopularMangas),
-      ...sourceController.novelSections,
-      Obx(() {
-        final filteredList = communityService.getFilteredCommunityMangas();
-        if (filteredList.isEmpty) {
-          return const SizedBox.shrink();
-        }
-        return buildUnderratedMangaSection(
-            'Community Recommendations', filteredList,
-            onSeeAll: () => navigate(() => const CommunityRecommendationsPage(
-                  category: 'manga',
-                  type: ItemType.manga,
-                )));
+      ..._buildOrderedCarousels(CarouselSection.anilistManga, {
+        'Big Carousel': () => buildBigCarousel(trendingMangas, true),
+        'Trending Manga': () =>
+            buildMangaSection('Trending Manga', trendingMangas),
+        'Latest Manga': () => buildMangaSection('Latest Manga', latestMangas),
+        'Popular Manga': () =>
+            buildMangaSection('Popular Manga', popularMangas),
+        'More Popular Manga': () =>
+            buildMangaSection('More Popular Manga', morePopularMangas),
+        'Community Recommendations': () => Obx(() {
+              final filteredList =
+                  communityService.getFilteredCommunityMangas();
+              if (filteredList.isEmpty) {
+                return const SizedBox.shrink();
+              }
+              return buildUnderratedMangaSection(
+                'Community Recommendations',
+                filteredList,
+                onSeeAll: () =>
+                    navigate(() => const CommunityRecommendationsPage(
+                          category: 'manga',
+                          type: ItemType.manga,
+                        )),
+              );
+            }),
       }),
+      ...sourceController.novelSections,
     ].obs;
   }
 
@@ -1342,7 +1386,8 @@ averageScore
     final cachedData = await AnilistCache.instance.get('media_details_$id');
     if (cachedData is Map<String, dynamic> &&
         cachedData['relations'] != null &&
-        cachedData['recommendations'] != null) {
+        cachedData['recommendations'] != null &&
+        cachedData.containsKey('trailer')) {
       media.mergeSecondaryData(cachedData, pageJson: cachedData['page']);
       cacheController.addCache(cachedData, ServicesType.anilist);
       return;
@@ -1389,6 +1434,7 @@ averageScore
           if (mediaJson['staffPreview'] != null) {
             cached['staffPreview'] = mediaJson['staffPreview'];
           }
+          cached['trailer'] = mediaJson['trailer'];
           if (page != null) {
             cached['page'] = page;
           }
@@ -1422,11 +1468,69 @@ averageScore
   static Map<String, dynamic>? _cachedAnimeFilterData;
   static Map<String, dynamic>? _cachedMangaFilterData;
 
+  static Future<Map<String, dynamic>>? _pendingAnimeFilterData;
+  static Future<Map<String, dynamic>>? _pendingMangaFilterData;
+
   static Future<Map<String, dynamic>> fetchFilterData({
     bool isManga = false,
-  }) async {
+  }) {
     final cached = isManga ? _cachedMangaFilterData : _cachedAnimeFilterData;
-    if (cached != null) return cached;
+    if (cached != null) return Future.value(cached);
+
+    final pending =
+        isManga ? _pendingMangaFilterData : _pendingAnimeFilterData;
+    if (pending != null) return pending;
+
+    final future = _fetchFilterDataInternal(isManga: isManga).whenComplete(() {
+      if (isManga) {
+        _pendingMangaFilterData = null;
+      } else {
+        _pendingAnimeFilterData = null;
+      }
+    });
+
+    if (isManga) {
+      _pendingMangaFilterData = future;
+    } else {
+      _pendingAnimeFilterData = future;
+    }
+    return future;
+  }
+
+  static Future<Map<String, dynamic>> _fetchFilterDataInternal({
+    bool isManga = false,
+  }) async {
+    final cacheKey = 'filter_meta_anilist_${isManga ? 'manga' : 'anime'}';
+    final diskCached = await AnilistCache.instance.get(cacheKey);
+    if (diskCached != null) {
+      final normalized = <String, dynamic>{
+        'genres': List<String>.from(diskCached['genres'] as List? ?? const []),
+        'tags': List<String>.from(diskCached['tags'] as List? ?? const []),
+        'streamingServices': (diskCached['streamingServices'] as List? ?? const [])
+            .map((e) => Map<String, dynamic>.from(e as Map))
+            .toList(),
+        'formats': List<String>.from(diskCached['formats'] as List? ?? const []),
+        'statuses':
+            List<String>.from(diskCached['statuses'] as List? ?? const []),
+        'sources': List<String>.from(diskCached['sources'] as List? ?? const []),
+        'seasons': List<String>.from(diskCached['seasons'] as List? ?? const []),
+        'sortOptions':
+            List<String>.from(diskCached['sortOptions'] as List? ?? const []),
+        'countries':
+            List<String>.from(diskCached['countries'] as List? ?? const []),
+        'minYear': (diskCached['minYear'] as num?)?.toInt() ?? 1940,
+        'maxEpisodes': (diskCached['maxEpisodes'] as num?)?.toDouble() ?? 150.0,
+        'maxDuration': (diskCached['maxDuration'] as num?)?.toDouble() ?? 170.0,
+        'maxChapters': (diskCached['maxChapters'] as num?)?.toDouble() ?? 500.0,
+        'maxVolumes': (diskCached['maxVolumes'] as num?)?.toDouble() ?? 50.0,
+      };
+      if (isManga) {
+        _cachedMangaFilterData = normalized;
+      } else {
+        _cachedAnimeFilterData = normalized;
+      }
+      return normalized;
+    }
 
     const url = 'https://graphql.anilist.co/';
     final headers = {
@@ -1681,6 +1785,12 @@ averageScore
       } else {
         _cachedAnimeFilterData = result;
       }
+      await AnilistCache.instance.put(
+        cacheKey,
+        result,
+        ttl: const Duration(hours: 24),
+        persist: true,
+      );
     }
     return result;
   }
@@ -1693,13 +1803,53 @@ averageScore
 
   static Map<String, dynamic>? _cachedMalAnimeFilterData;
   static Map<String, dynamic>? _cachedMalMangaFilterData;
+  static Future<Map<String, dynamic>>? _pendingMalAnimeFilterData;
+  static Future<Map<String, dynamic>>? _pendingMalMangaFilterData;
 
   static Future<Map<String, dynamic>> fetchMalFilterData({
     bool isManga = false,
-  }) async {
+  }) {
     final cached =
         isManga ? _cachedMalMangaFilterData : _cachedMalAnimeFilterData;
-    if (cached != null) return cached;
+    if (cached != null) return Future.value(cached);
+
+    final pending =
+        isManga ? _pendingMalMangaFilterData : _pendingMalAnimeFilterData;
+    if (pending != null) return pending;
+
+    final future =
+        _fetchMalFilterDataInternal(isManga: isManga).whenComplete(() {
+      if (isManga) {
+        _pendingMalMangaFilterData = null;
+      } else {
+        _pendingMalAnimeFilterData = null;
+      }
+    });
+
+    if (isManga) {
+      _pendingMalMangaFilterData = future;
+    } else {
+      _pendingMalAnimeFilterData = future;
+    }
+    return future;
+  }
+
+  static Future<Map<String, dynamic>> _fetchMalFilterDataInternal({
+    bool isManga = false,
+  }) async {
+    final cacheKey = 'filter_meta_mal_${isManga ? 'manga' : 'anime'}';
+    final diskCached = await AnilistCache.instance.get(cacheKey);
+    if (diskCached != null) {
+      final normalized = <String, dynamic>{
+        'genres': List<String>.from(diskCached['genres'] as List? ?? const []),
+      };
+      if (isManga) {
+        _cachedMalMangaFilterData = normalized;
+      } else {
+        _cachedMalAnimeFilterData = normalized;
+      }
+      return normalized;
+    }
 
     List<String> genres = [];
 
@@ -1724,10 +1874,18 @@ averageScore
 
     final result = {'genres': genres};
 
-    if (isManga) {
-      _cachedMalMangaFilterData = result;
-    } else {
-      _cachedMalAnimeFilterData = result;
+    if (genres.isNotEmpty) {
+      if (isManga) {
+        _cachedMalMangaFilterData = result;
+      } else {
+        _cachedMalAnimeFilterData = result;
+      }
+      await AnilistCache.instance.put(
+        cacheKey,
+        result,
+        ttl: const Duration(hours: 24),
+        persist: true,
+      );
     }
     return result;
   }
@@ -1757,7 +1915,9 @@ averageScore
           isAnime: params.isAnime,
           startedAt: params.startedAt,
           completedAt: params.completedAt,
-          isPrivate: params.isPrivate);
+          isPrivate: params.isPrivate,
+          customLists: params.customLists,
+          crossSync: params.crossSync);
 
   @override
   Future<void> deleteListEntry(String listId, {bool isAnime = true}) async =>
@@ -1793,6 +1953,8 @@ averageScore
     AnilistCache.instance.invalidate('anilist_anime_home');
     AnilistCache.instance.invalidate('anilist_manga_home');
     await Future.wait([
+      anilistAuth.fetchUserProfile(force: true),
+      anilistAuth.fetchUserSettings(),
       anilistAuth.fetchUserAnimeList(force: true),
       anilistAuth.fetchUserMangaList(force: true),
       fetchAnilistHomepage(force: true),

@@ -80,10 +80,36 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        disableFocusHighlightRecursively(window?.decorView)
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
                 "getCurrentArchitecture" -> result.success(getCurrentArchitecture())
+                else -> result.notImplemented()
+            }
+        }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.ryan.anymex/crash_detector").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "markBridgeLoadStart" -> {
+                    CrashDetector.markBridgeLoadStart(applicationContext)
+                    result.success(true)
+                }
+                "markBridgeLoadComplete" -> {
+                    CrashDetector.markBridgeLoadComplete(applicationContext)
+                    result.success(true)
+                }
+                "isBridgeBlocked" -> {
+                    result.success(CrashDetector.isBridgeBlocked(applicationContext))
+                }
+                "setBridgeBlocked" -> {
+                    val blocked = call.argument<Boolean>("blocked") ?: false
+                    CrashDetector.setBridgeBlocked(applicationContext, blocked)
+                    result.success(true)
+                }
+                "consumeCrashReport" -> {
+                    result.success(CrashDetector.consumeCrashReport(applicationContext))
+                }
                 else -> result.notImplemented()
             }
         }
@@ -245,6 +271,10 @@ class MainActivity : FlutterFragmentActivity() {
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         androidx.appcompat.app.AppCompatDelegate.setCompatVectorFromResourcesEnabled(true)
         super.onCreate(savedInstanceState)
+        CrashDetector.installUncaughtExceptionHandler(applicationContext)
+        window?.decorView?.post {
+            disableFocusHighlightRecursively(window?.decorView)
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(pipReceiver, IntentFilter().apply {
                 addAction(ACTION_PLAY)
@@ -259,6 +289,23 @@ class MainActivity : FlutterFragmentActivity() {
                 addAction(ACTION_FORWARD)
                 addAction(ACTION_BACKWARD)
             })
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            disableFocusHighlightRecursively(window?.decorView)
+        }
+    }
+
+    private fun disableFocusHighlightRecursively(view: android.view.View?) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || view == null) return
+        view.defaultFocusHighlightEnabled = false
+        if (view is android.view.ViewGroup) {
+            for (i in 0 until view.childCount) {
+                disableFocusHighlightRecursively(view.getChildAt(i))
+            }
         }
     }
 

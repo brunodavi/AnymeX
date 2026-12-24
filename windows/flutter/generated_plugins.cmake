@@ -8,6 +8,7 @@ list(APPEND FLUTTER_PLUGIN_LIST
   desktop_webview_window
   dynamic_color
   ffmpeg_kit_flutter_new_min
+  file_selector_windows
   firebase_core
   flutter_media_session
   flutter_qjs
@@ -28,6 +29,7 @@ list(APPEND FLUTTER_PLUGIN_LIST
 )
 
 list(APPEND FLUTTER_FFI_PLUGIN_LIST
+  anymex_unrar
   jni
   rhttp
 )

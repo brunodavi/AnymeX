@@ -1,5 +1,4 @@
 import 'package:anymex/l10n/l10n_extension.dart';
-import 'package:get/get.dart';
 import 'package:anymex/controllers/service_handler/service_handler.dart';
 import 'package:anymex/models/Media/media.dart';
 import 'package:anymex/screens/anime/details_page.dart';
@@ -42,7 +41,7 @@ class _WatchOrderPageState extends State<WatchOrderPage> {
         if (mounted) {
           setState(() {
             isLoading = false;
-            error = "Could not find watch order for '${widget.title}'";
+            error = context.l10n.couldNotFindWatchOrderFor(widget.title);
           });
         }
         return;

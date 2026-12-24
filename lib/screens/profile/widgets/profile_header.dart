@@ -15,7 +15,7 @@ import 'package:url_launcher/url_launcher_string.dart';
 import 'package:anymex/widgets/helper/platform_builder.dart';
 import 'package:anymex/screens/settings/sub_settings/settings_anilist_api.dart';
 import 'package:anymex/widgets/anymex_widgets/anymex_text.dart';
-import 'package:anymex/screens/profile/widgets/decoration_closet_sheet.dart';
+import 'package:anymex/screens/profile/widgets/closet_page.dart';
 import 'package:anymex/services/commentum_service.dart';
 import 'package:anymex/widgets/anymex_widgets/anymex_decorated_avatar.dart';
 import 'package:anymex/screens/profile/compatibility/compatibility_input_page.dart';
@@ -92,7 +92,7 @@ class DesktopProfileHeader extends StatelessWidget {
     final badgeText =
         (donatorTier > 0 && donatorBadge != null && donatorBadge.isNotEmpty)
             ? donatorBadge
-            : 'AniList Member';
+            : context.l10n.aniListMember;
 
     final isDesktop = getResponsiveValue(
       context,
@@ -300,10 +300,13 @@ class DesktopProfileHeader extends StatelessWidget {
                                           final minutes =
                                               remaining.inMinutes.remainder(60);
                                           final countdownText = days > 0
-                                              ? 'Reconnect in ${days}d ${hours}h ${minutes}m'
+                                              ? context.l10n.reconnectInDHM(
+                                                  days, hours, minutes)
                                               : hours > 0
-                                                  ? 'Reconnect in ${hours}h ${minutes}m'
-                                                  : 'Reconnect in ${minutes}m';
+                                                  ? context.l10n.reconnectInHM(
+                                                      hours, minutes)
+                                                  : context.l10n.reconnectInM(
+                                                      minutes);
                                           return Container(
                                             padding: const EdgeInsets.symmetric(
                                               horizontal: 10,
@@ -363,7 +366,7 @@ class DesktopProfileHeader extends StatelessWidget {
                                             ),
                                             const SizedBox(width: 4),
                                             AnymeXText(
-                                              'Joined ${DateTime.fromMillisecondsSinceEpoch(user.createdAt! * 1000).year}',
+                                              context.l10n.joined(DateTime.fromMillisecondsSinceEpoch(user.createdAt! * 1000).year),
                                               style: const TextStyle(
                                                 fontSize: 10,
                                                 fontWeight: FontWeight.w600,
@@ -401,7 +404,7 @@ class DesktopProfileHeader extends StatelessWidget {
                               HoverActionButton(
                                 icon: Icons.palette_outlined,
                                 onTap: () =>
-                                    DecorationClosetSheet.show(context),
+                                    ClosetPage.push(context),
                               ),
                               const SizedBox(width: 10),
                             ],
@@ -602,14 +605,14 @@ class MobileProfileHeaderSliver extends StatelessWidget {
     final badgeText =
         (donatorTier > 0 && donatorBadge != null && donatorBadge.isNotEmpty)
             ? donatorBadge
-            : 'AniList Member';
+            : context.l10n.aniListMember;
 
     String? expiryText;
     final expiry = handler.profileData.value.tokenExpiry;
     if (expiry != null) {
       final diff = expiry.difference(DateTime.now());
       if (diff.isNegative) {
-        expiryText = 'Token expired';
+        expiryText = context.l10n.tokenExpired;
       } else {
         int minutes = diff.inMinutes;
         int hours = minutes ~/ 60;
@@ -621,7 +624,8 @@ class MobileProfileHeaderSliver extends StatelessWidget {
         final hoursStr = hours < 1 ? '' : '${hours}h ';
         final minutesStr = minutes < 1 ? '' : '${minutes}m';
 
-        expiryText = 'Reconnect in $daysStr$hoursStr$minutesStr'.trim();
+        expiryText = context.l10n
+            .reconnectInDuration('$daysStr$hoursStr$minutesStr'.trim());
       }
     }
 
@@ -670,7 +674,7 @@ class MobileProfileHeaderSliver extends StatelessWidget {
             child: IconButton(
               icon: const Icon(Icons.palette_outlined),
               tooltip: context.l10n.decorationCloset,
-              onPressed: () => DecorationClosetSheet.show(context),
+              onPressed: () => ClosetPage.push(context),
             ),
           ),
         Container(
@@ -746,7 +750,7 @@ class MobileProfileHeaderSliver extends StatelessWidget {
                             label: context.l10n.decorationCloset,
                             onTap: () {
                               Navigator.pop(ctx);
-                              DecorationClosetSheet.show(context);
+                              ClosetPage.push(context);
                             },
                           ),
                         _buildBottomSheetOption(
@@ -1014,7 +1018,7 @@ class MobileProfileHeaderSliver extends StatelessWidget {
                                       ),
                                       const SizedBox(width: 4),
                                       AnymeXText(
-                                        'Joined ${DateTime.fromMillisecondsSinceEpoch(user.createdAt! * 1000).year}',
+                                        context.l10n.joined(DateTime.fromMillisecondsSinceEpoch(user.createdAt! * 1000).year),
                                         style: const TextStyle(
                                           fontSize: 10,
                                           fontWeight: FontWeight.w600,

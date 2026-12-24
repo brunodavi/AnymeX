@@ -1,9 +1,12 @@
 import 'package:anymex/core/metadata/episode_metadata_service.dart';
+import 'package:anymex/core/metadata/models/episode_metadata.dart';
+import 'package:anymex/l10n/l10n_extension.dart';
 import 'package:anymex/widgets/anymex_widgets/anymex_section_builder.dart';
 import 'package:anymex/widgets/anymex_widgets/anymex_text.dart';
 import 'package:anymex/widgets/anymex_widgets/anymex_tile.dart';
 import 'package:anymex/widgets/common/anymex_scaffold.dart';
 import 'package:anymex/widgets/non_widgets/snackbar.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
@@ -25,7 +28,7 @@ class _SettingsEpisodeMetadataState extends State<SettingsEpisodeMetadata> {
 
     return AnymeXScaffold(
       showHeader: true,
-      headerTitle: 'Episode Metadata',
+      headerTitle: context.l10n.episodeMetadata,
       body: Builder(
         builder: (ctx) => SingleChildScrollView(
           padding:
@@ -46,19 +49,19 @@ class _SettingsEpisodeMetadataState extends State<SettingsEpisodeMetadata> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 AnymeXSectionBuilder(
-                  title: 'Metadata Fallback Strategy',
+                  title: context.l10n.metadataFallbackStrategy,
                   children: [
                     AnymeXTile.pills<String>(
-                      title: 'Active Source Mode',
+                      title: context.l10n.activeSourceMode,
                       expand: false,
                       wrap: false,
                       subtitle:
-                          'Choose whether to merge providers or force a specific service',
+                          context.l10n.chooseWhetherToMergeProviders,
                       options: pillOptions,
                       value: service.selectedSource.value,
                       optionLabelTransformer: (id) {
-                        if (id == 'auto') return 'Auto (Merged)';
-                        if (id == 'none') return 'Off';
+                        if (id == 'auto') return context.l10n.autoMerged;
+                        if (id == 'none') return context.l10n.labelOff;
                         return providersMap[id]?.name ?? id;
                       },
                       onChanged: (val) {
@@ -68,13 +71,13 @@ class _SettingsEpisodeMetadataState extends State<SettingsEpisodeMetadata> {
                   ],
                 ),
                 AnymeXSectionBuilder(
-                  title: 'Provider Priority & Toggles',
+                  title: context.l10n.providerPriorityToggles,
                   children: [
                     Padding(
                       padding: const EdgeInsets.symmetric(
                           horizontal: 16.0, vertical: 8.0),
                       child: AnymeXText(
-                        'Drag handles to change fetch priority. Top sources take precedence when resolving episode titles, thumbnails, and descriptions.',
+                        context.l10n.dragHandlesToChangeFetchPriority,
                         variant: TextVariant.regular,
                         size: 13,
                         color: cs.onSurfaceVariant,
@@ -95,7 +98,6 @@ class _SettingsEpisodeMetadataState extends State<SettingsEpisodeMetadata> {
                       itemBuilder: (context, index) {
                         final providerId = activeOrder[index];
                         final provider = providersMap[providerId];
-                        final isEnabled = service.isProviderEnabled(providerId);
 
                         return Container(
                           key: ValueKey(providerId),
@@ -129,11 +131,14 @@ class _SettingsEpisodeMetadataState extends State<SettingsEpisodeMetadata> {
                               size: 12,
                               color: cs.onSurfaceVariant,
                             ),
-                            trailing: Switch(
-                              value: isEnabled,
-                              onChanged: (value) {
-                                service.setProviderEnabled(providerId, value);
-                              },
+                            trailing: Obx(
+                              () => Switch(
+                                value:
+                                    !service.disabledProviders.contains(providerId),
+                                onChanged: (value) {
+                                  service.setProviderEnabled(providerId, value);
+                                },
+                              ),
                             ),
                           ),
                         );
@@ -142,29 +147,49 @@ class _SettingsEpisodeMetadataState extends State<SettingsEpisodeMetadata> {
                   ],
                 ),
                 AnymeXSectionBuilder(
-                  title: 'Maintenance',
+                  title: context.l10n.maintenance,
                   children: [
                     AnymeXTile(
                       icon: Icons.cleaning_services_rounded,
-                      title: 'Clear Metadata Cache',
+                      title: context.l10n.clearMetadataCache,
                       subtitle:
-                          'Flushes in-memory episode thumbnails and titles cache',
+                          context.l10n.flushesInMemoryEpisodeThumbnails,
                       onTap: () {
                         service.clearCache();
-                        snackBar('Metadata cache cleared', duration: 1500);
+                        snackBar(context.l10n.metadataCacheCleared, duration: 1500);
                       },
                     ),
                     AnymeXTile(
                       icon: Icons.restore_rounded,
-                      title: 'Reset to Default Order',
+                      title: context.l10n.resetToDefaultOrder,
                       subtitle:
-                          'Restore factory priority order and enable all providers',
+                          context.l10n.restoreFactoryPriorityOrder,
                       onTap: () {
                         service.resetDefaults();
-                        snackBar('Reset episode metadata to defaults',
+                        snackBar(context.l10n.resetEpisodeMetadataToDefaults,
                             duration: 1500);
                       },
                     ),
+                    if (kDebugMode)
+                      AnymeXTile(
+                        icon: Icons.science_rounded,
+                        title: 'Test All Metadata APIs',
+                        subtitle:
+                            'Calls all metadata providers and logs raw JSON responses',
+                        onTap: () async {
+                          snackBar('Testing all metadata APIs...',
+                              duration: 1500);
+                          await service.testAllProvidersRaw(
+                            MetadataTargetIds(
+                              anilistId: '16498',
+                              malId: '16498',
+                              title: 'Attack on Titan',
+                            ),
+                          );
+                          snackBar('Metadata API responses logged',
+                              duration: 1500);
+                        },
+                      ),
                   ],
                 ),
               ],

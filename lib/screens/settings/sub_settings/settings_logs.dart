@@ -20,48 +20,100 @@ class SettingsLogs extends StatefulWidget {
 }
 
 class _SettingsLogsState extends State<SettingsLogs> {
+  static const int _pageSize = 200;
+
   final List<LogEntry> _allLogs = [];
+  final List<LogEntry> _pendingLiveLogs = [];
+  final Map<LogLevel, int> _levelCounts = {};
+  List<LogEntry> _cachedFilteredLogs = const [];
   final ScrollController _scrollController = ScrollController();
   final TextEditingController _searchController = TextEditingController();
   final Set<int> _expandedEntries = <int>{};
+  final Set<int> _expandedMessages = <int>{};
 
   StreamSubscription<LogEntry>? _logSubscription;
   StreamSubscription<void>? _clearSubscription;
+  Timer? _searchDebounce;
+  Timer? _liveFlushTimer;
   LogLevel? _selectedLevel;
   String _searchQuery = '';
   bool _autoScroll = true;
   bool _isUserScrolling = false;
+  bool _isLoadingLogs = true;
+  int _loadedSequenceCutoff = 0;
+  int _visibleWindow = _pageSize;
 
   @override
   void initState() {
     super.initState();
-    _allLogs.addAll(Logger.recentLogs);
+    _loadInitialLogs();
     _logSubscription = Logger.liveStream.listen((entry) {
-      if (!mounted) return;
-      setState(() {
-        _allLogs.add(entry);
-        if (_allLogs.length > Logger.maxMemoryLogs) {
-          _allLogs.removeAt(0);
-        }
-      });
-      if (_autoScroll && !_isUserScrolling) {
-        _scrollToBottom();
+      if (!mounted || _isLoadingLogs) return;
+      if (entry.sequenceId != null &&
+          entry.sequenceId! <= _loadedSequenceCutoff) {
+        return;
       }
+      _pendingLiveLogs.add(entry);
+      _liveFlushTimer ??= Timer(const Duration(milliseconds: 120), _flushLiveLogs);
     });
 
     _clearSubscription = Logger.onClear.listen((_) {
       if (!mounted) return;
+      _pendingLiveLogs.clear();
+      _liveFlushTimer?.cancel();
+      _liveFlushTimer = null;
       setState(() {
         _allLogs.clear();
         _expandedEntries.clear();
+        _expandedMessages.clear();
+        _visibleWindow = _pageSize;
+        _rebuildFilterCache();
       });
     });
 
     _scrollController.addListener(_onScroll);
   }
 
+  void _flushLiveLogs() {
+    _liveFlushTimer = null;
+    if (!mounted || _pendingLiveLogs.isEmpty) return;
+    final batch = List<LogEntry>.from(_pendingLiveLogs);
+    _pendingLiveLogs.clear();
+    setState(() {
+      _allLogs.addAll(batch);
+      _rebuildFilterCache();
+    });
+    if (_autoScroll && !_isUserScrolling) {
+      _scrollToBottom();
+    }
+  }
+
+  Future<void> _loadInitialLogs() async {
+    final snapshotSeq = Logger.totalLoggedCount;
+    final fileLogs = await Logger.readAllFileLogs();
+    if (!mounted) return;
+    final postReadLive = Logger.recentLogs
+        .where((e) => e.sequenceId != null && e.sequenceId! > snapshotSeq)
+        .toList();
+    setState(() {
+      _allLogs
+        ..clear()
+        ..addAll(fileLogs)
+        ..addAll(postReadLive);
+      _loadedSequenceCutoff = Logger.totalLoggedCount;
+      _isLoadingLogs = false;
+      _visibleWindow = _pageSize;
+      _rebuildFilterCache();
+    });
+    if (_autoScroll) {
+      _scrollToBottom();
+    }
+  }
+
   @override
   void dispose() {
+    _searchDebounce?.cancel();
+    _liveFlushTimer?.cancel();
     _logSubscription?.cancel();
     _clearSubscription?.cancel();
     _scrollController.removeListener(_onScroll);
@@ -86,32 +138,46 @@ class _SettingsLogsState extends State<SettingsLogs> {
   void _scrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_scrollController.hasClients) return;
-      _scrollController.animateTo(
-        _scrollController.position.maxScrollExtent,
-        duration: const Duration(milliseconds: 200),
-        curve: Curves.easeOut,
-      );
+      _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
     });
   }
 
-  List<LogEntry> get _filteredLogs {
+  void _rebuildFilterCache() {
+    _levelCounts.clear();
     final query = _searchQuery.toLowerCase().trim();
-    return _allLogs.where((entry) {
+    final filtered = <LogEntry>[];
+
+    for (final entry in _allLogs) {
+      _levelCounts[entry.level] = (_levelCounts[entry.level] ?? 0) + 1;
       if (_selectedLevel != null && entry.level != _selectedLevel) {
-        return false;
+        continue;
       }
       if (query.isNotEmpty) {
-        return entry.message.toLowerCase().contains(query) ||
+        final matches = entry.message.toLowerCase().contains(query) ||
             entry.tag.toLowerCase().contains(query) ||
             (entry.error?.toString().toLowerCase().contains(query) ?? false);
+        if (!matches) continue;
       }
-      return true;
-    }).toList();
+      filtered.add(entry);
+    }
+    _cachedFilteredLogs = filtered;
+  }
+
+  void _onSearchChanged(String val) {
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 180), () {
+      if (!mounted) return;
+      setState(() {
+        _searchQuery = val;
+        _visibleWindow = _pageSize;
+        _rebuildFilterCache();
+      });
+    });
   }
 
   int _countForLevel(LogLevel? level) {
     if (level == null) return _allLogs.length;
-    return _allLogs.where((e) => e.level == level).length;
+    return _levelCounts[level] ?? 0;
   }
 
   Color _levelColor(LogLevel level, ThemeData theme) {
@@ -176,7 +242,7 @@ class _SettingsLogsState extends State<SettingsLogs> {
                   icon: HugeIcons.strokeRoundedFolder01,
                   title: context.l10n.logDirectory,
                   subtitle: settings.customLogDirectory.value.isEmpty
-                      ? 'Default (App Documents)'
+                      ? context.l10n.defaultAppDocuments
                       : settings.customLogDirectory.value,
                   onTap: () async {
                     String? result =
@@ -189,8 +255,8 @@ class _SettingsLogsState extends State<SettingsLogs> {
               ),
               AnymeXTile(
                 icon: HugeIcons.strokeRoundedDelete02,
-                title: 'Clear Stored Log Files',
-                subtitle: 'Reset in-memory and disk log files',
+                title: context.l10n.clearStoredLogFiles,
+                subtitle: context.l10n.resetInMemoryAndDiskLogFiles,
                 onTap: () async {
                   await Logger.clearLogs();
                   Get.back();
@@ -282,7 +348,11 @@ class _SettingsLogsState extends State<SettingsLogs> {
             label: 'ALL',
             count: _countForLevel(null),
             isSelected: _selectedLevel == null,
-            onTap: () => setState(() => _selectedLevel = null),
+            onTap: () => setState(() {
+              _selectedLevel = null;
+              _visibleWindow = _pageSize;
+              _rebuildFilterCache();
+            }),
           ),
           const SizedBox(width: 8),
           _buildFilterChip(
@@ -290,7 +360,11 @@ class _SettingsLogsState extends State<SettingsLogs> {
             count: _countForLevel(LogLevel.error),
             isSelected: _selectedLevel == LogLevel.error,
             activeColor: Colors.redAccent,
-            onTap: () => setState(() => _selectedLevel = LogLevel.error),
+            onTap: () => setState(() {
+              _selectedLevel = LogLevel.error;
+              _visibleWindow = _pageSize;
+              _rebuildFilterCache();
+            }),
           ),
           const SizedBox(width: 8),
           _buildFilterChip(
@@ -298,7 +372,11 @@ class _SettingsLogsState extends State<SettingsLogs> {
             count: _countForLevel(LogLevel.warning),
             isSelected: _selectedLevel == LogLevel.warning,
             activeColor: Colors.orangeAccent,
-            onTap: () => setState(() => _selectedLevel = LogLevel.warning),
+            onTap: () => setState(() {
+              _selectedLevel = LogLevel.warning;
+              _visibleWindow = _pageSize;
+              _rebuildFilterCache();
+            }),
           ),
           const SizedBox(width: 8),
           _buildFilterChip(
@@ -306,7 +384,11 @@ class _SettingsLogsState extends State<SettingsLogs> {
             count: _countForLevel(LogLevel.info),
             isSelected: _selectedLevel == LogLevel.info,
             activeColor: Colors.lightBlueAccent,
-            onTap: () => setState(() => _selectedLevel = LogLevel.info),
+            onTap: () => setState(() {
+              _selectedLevel = LogLevel.info;
+              _visibleWindow = _pageSize;
+              _rebuildFilterCache();
+            }),
           ),
           const SizedBox(width: 8),
           _buildFilterChip(
@@ -314,18 +396,26 @@ class _SettingsLogsState extends State<SettingsLogs> {
             count: _countForLevel(LogLevel.debug),
             isSelected: _selectedLevel == LogLevel.debug,
             activeColor: theme.colorScheme.onSurfaceVariant,
-            onTap: () => setState(() => _selectedLevel = LogLevel.debug),
+            onTap: () => setState(() {
+              _selectedLevel = LogLevel.debug;
+              _visibleWindow = _pageSize;
+              _rebuildFilterCache();
+            }),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildLogTile(LogEntry entry, int index) {
+  Widget _buildLogTile(LogEntry entry) {
+    final entryKey = identityHashCode(entry);
     final theme = Theme.of(context);
     final color = _levelColor(entry.level, theme);
     final hasDetails = entry.error != null || entry.stackTrace != null;
-    final isExpanded = _expandedEntries.contains(index);
+    final isExpanded = _expandedEntries.contains(entryKey);
+    final isMessageExpanded = _expandedMessages.contains(entryKey);
+    final isLongMessage =
+        '\n'.allMatches(entry.message).length >= 4 || entry.message.length > 220;
     final isDesktop = MediaQuery.sizeOf(context).width > 600;
     final h = isDesktop ? 24.0 : 16.0;
 
@@ -341,13 +431,22 @@ class _SettingsLogsState extends State<SettingsLogs> {
       ),
       child: InkWell(
         borderRadius: BorderRadius.circular(10),
+        onLongPress: () {
+          Clipboard.setData(ClipboardData(text: entry.toFormattedString()));
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(context.l10n.logsCopiedToClipboard),
+              duration: const Duration(seconds: 1),
+            ),
+          );
+        },
         onTap: hasDetails
             ? () {
                 setState(() {
                   if (isExpanded) {
-                    _expandedEntries.remove(index);
+                    _expandedEntries.remove(entryKey);
                   } else {
-                    _expandedEntries.add(index);
+                    _expandedEntries.add(entryKey);
                   }
                 });
               }
@@ -414,8 +513,12 @@ class _SettingsLogsState extends State<SettingsLogs> {
                 ],
               ),
               const SizedBox(height: 6),
-              SelectableText(
+              AnymeXText(
                 entry.message,
+                maxLines: isLongMessage && !isMessageExpanded ? 4 : null,
+                overflow: isLongMessage && !isMessageExpanded
+                    ? TextOverflow.ellipsis
+                    : TextOverflow.visible,
                 style: TextStyle(
                   fontFamily: 'monospace',
                   fontSize: 12,
@@ -423,6 +526,28 @@ class _SettingsLogsState extends State<SettingsLogs> {
                   height: 1.35,
                 ),
               ),
+              if (isLongMessage) ...[
+                const SizedBox(height: 4),
+                GestureDetector(
+                  onTap: () {
+                    setState(() {
+                      if (isMessageExpanded) {
+                        _expandedMessages.remove(entryKey);
+                      } else {
+                        _expandedMessages.add(entryKey);
+                      }
+                    });
+                  },
+                  child: AnymeXText(
+                    isMessageExpanded ? 'Show less' : 'Read more',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: theme.colorScheme.primary,
+                    ),
+                  ),
+                ),
+              ],
               if (hasDetails && isExpanded) ...[
                 const SizedBox(height: 8),
                 Container(
@@ -443,7 +568,7 @@ class _SettingsLogsState extends State<SettingsLogs> {
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           AnymeXText(
-                            'Error Details',
+                            context.l10n.errorDetails,
                             style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.bold,
@@ -461,9 +586,9 @@ class _SettingsLogsState extends State<SettingsLogs> {
                               }
                               Clipboard.setData(ClipboardData(text: text.toString()));
                               ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text('Error copied to clipboard'),
-                                  duration: Duration(seconds: 1),
+                                SnackBar(
+                                  content: Text(context.l10n.errorCopiedToClipboard),
+                                  duration: const Duration(seconds: 1),
                                 ),
                               );
                             },
@@ -478,7 +603,7 @@ class _SettingsLogsState extends State<SettingsLogs> {
                                   ),
                                   const SizedBox(width: 4),
                                   AnymeXText(
-                                    'Copy',
+                                    context.l10n.actionCopy,
                                     style: TextStyle(
                                       fontSize: 10,
                                       color: Colors.redAccent.shade100,
@@ -492,7 +617,7 @@ class _SettingsLogsState extends State<SettingsLogs> {
                       ),
                       const SizedBox(height: 6),
                       if (entry.error != null)
-                        SelectableText(
+                        AnymeXText(
                           '${entry.error}',
                           style: TextStyle(
                             fontFamily: 'monospace',
@@ -502,7 +627,7 @@ class _SettingsLogsState extends State<SettingsLogs> {
                         ),
                       if (entry.stackTrace != null) ...[
                         const SizedBox(height: 6),
-                        SelectableText(
+                        AnymeXText(
                           '${entry.stackTrace}',
                           style: TextStyle(
                             fontFamily: 'monospace',
@@ -539,8 +664,8 @@ class _SettingsLogsState extends State<SettingsLogs> {
             const SizedBox(height: 12),
             AnymeXText(
               _searchQuery.isNotEmpty
-                  ? 'No logs match "$_searchQuery"'
-                  : 'No logs recorded yet',
+                  ? context.l10n.noLogsMatchQuery(_searchQuery)
+                  : context.l10n.noLogsRecordedYet,
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
@@ -554,23 +679,33 @@ class _SettingsLogsState extends State<SettingsLogs> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final logs = _filteredLogs;
+    final logs = _cachedFilteredLogs;
+    final hasMoreOlder = logs.length > _visibleWindow;
+    final startOffset = hasMoreOlder ? logs.length - _visibleWindow : 0;
+    final visibleCount = logs.length - startOffset;
 
     return AnymeXScaffold(
       showHeader: true,
       headerTitle: context.l10n.logs,
       headerEnableSearch: true,
       headerSearchController: _searchController,
-      headerSearchHint: 'Search logs...',
-      onHeaderSearchChanged: (val) => setState(() => _searchQuery = val),
-      onHeaderSearchClear: () => setState(() => _searchQuery = ''),
+      headerSearchHint: context.l10n.searchLogsHint,
+      onHeaderSearchChanged: _onSearchChanged,
+      onHeaderSearchClear: () {
+        _searchDebounce?.cancel();
+        setState(() {
+          _searchQuery = '';
+          _visibleWindow = _pageSize;
+          _rebuildFilterCache();
+        });
+      },
       headerBottom: _buildFilterChipsRow(),
       headerBottomHeight: 48.0,
       headerAction: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           IconButton(
-            tooltip: _autoScroll ? 'Auto-scroll On' : 'Auto-scroll Off',
+            tooltip: _autoScroll ? context.l10n.autoScrollOn : context.l10n.autoScrollOff,
             icon: Icon(
               Icons.vertical_align_bottom_rounded,
               color: _autoScroll
@@ -584,7 +719,7 @@ class _SettingsLogsState extends State<SettingsLogs> {
             },
           ),
           IconButton(
-            tooltip: 'Copy Logs',
+            tooltip: context.l10n.copyLogs,
             icon: const Icon(HugeIcons.strokeRoundedCopy01, size: 20),
             onPressed: () => Logger.copyLogs(
               filterLevel: _selectedLevel,
@@ -592,17 +727,17 @@ class _SettingsLogsState extends State<SettingsLogs> {
             ),
           ),
           IconButton(
-            tooltip: 'Share Logs',
+            tooltip: context.l10n.shareLogs,
             icon: const Icon(HugeIcons.strokeRoundedShare08, size: 20),
             onPressed: () => Logger.share(),
           ),
           IconButton(
-            tooltip: 'Clear Logs',
+            tooltip: context.l10n.clearLogs,
             icon: const Icon(HugeIcons.strokeRoundedDelete02, size: 20),
             onPressed: () async => await Logger.clearLogs(),
           ),
           IconButton(
-            tooltip: 'Settings',
+            tooltip: context.l10n.settings,
             icon: const Icon(HugeIcons.strokeRoundedSettings01, size: 20),
             onPressed: _showSettingsSheet,
           ),
@@ -611,6 +746,13 @@ class _SettingsLogsState extends State<SettingsLogs> {
       body: Builder(
         builder: (ctx) {
           final topPadding = AnymeXHeaderScope.of(ctx);
+
+          if (_isLoadingLogs) {
+            return Padding(
+              padding: EdgeInsets.only(top: topPadding),
+              child: const Center(child: CircularProgressIndicator()),
+            );
+          }
 
           if (logs.isEmpty) {
             return Padding(
@@ -625,9 +767,31 @@ class _SettingsLogsState extends State<SettingsLogs> {
             child: ListView.builder(
               controller: _scrollController,
               padding: EdgeInsets.fromLTRB(0, topPadding + 4, 0, 30),
-              itemCount: logs.length,
-              itemBuilder: (context, index) =>
-                  _buildLogTile(logs[index], index),
+              itemCount: visibleCount + (hasMoreOlder ? 1 : 0),
+              itemBuilder: (context, index) {
+                if (hasMoreOlder && index == 0) {
+                  return Center(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8.0),
+                      child: TextButton.icon(
+                        onPressed: () {
+                          setState(() {
+                            _visibleWindow += _pageSize;
+                          });
+                        },
+                        icon: const Icon(Icons.history_rounded, size: 16),
+                        label: AnymeXText(
+                          'Load older logs ($startOffset remaining)',
+                          size: 12,
+                          variant: TextVariant.semiBold,
+                        ),
+                      ),
+                    ),
+                  );
+                }
+                final logIndex = startOffset + index - (hasMoreOlder ? 1 : 0);
+                return _buildLogTile(logs[logIndex]);
+              },
             ),
           );
         },

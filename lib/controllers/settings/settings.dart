@@ -4,7 +4,10 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
+import 'package:anymex/controllers/discord/discord_rpc.dart';
 import 'package:anymex/database/data_keys/keys.dart';
+import 'package:anymex/database/isar_models/custom_list.dart';
+import 'package:anymex/models/Anilist/anilist_media_user.dart';
 import 'package:anymex/models/custom_card_style.dart';
 import 'package:anymex/models/player/player_adaptor.dart';
 import 'package:anymex/models/ui/ui_adaptor.dart';
@@ -21,6 +24,17 @@ import 'package:flutter_displaymode/flutter_displaymode.dart';
 import 'package:anymex/controllers/service_handler/service_handler.dart';
 import 'package:get/get.dart';
 
+typedef CarouselItem = ({String id, bool enabled});
+
+enum CarouselSection {
+  anilistAnime,
+  anilistManga,
+  malAnime,
+  malManga,
+  simklMovie,
+  simklSeries,
+}
+
 Settings get settingsController => Get.find<Settings>();
 
 class Settings extends GetxController {
@@ -31,7 +45,8 @@ class Settings extends GetxController {
 
   final canShowUpdate = true.obs;
   final playerControlThemeRx = 'default'.obs;
-  final progressSliderStyleRx = 'wavy'.obs;
+  final progressSliderStyleRx = 'defaultm3'.obs;
+  final overrideSliderThemeRx = false.obs;
   final mediaIndicatorThemeRx = 'default'.obs;
   final readerControlThemeRx = 'default'.obs;
   final chapterStyleRx = 'compact'.obs;
@@ -54,11 +69,84 @@ class Settings extends GetxController {
   }
 
   RxBool useAlternateTitle = false.obs;
+  RxString titleLanguageOverride = 'SERVICE_DEFAULT'.obs;
+  RxBool malIncludeNsfw = false.obs;
+  RxString malListSortOrder = 'list_updated_at'.obs;
   RxBool isIncognito = false.obs;
+
+  static const List<String> defaultAnilistAnimeCarousels = [
+    'Big Carousel',
+    'Recently Updated',
+    'Trending Anime',
+    'Popular Anime',
+    'Recently Completed',
+    'Upcoming Anime',
+    'Community Recommendations',
+  ];
+
+  static const List<String> defaultAnilistMangaCarousels = [
+    'Big Carousel',
+    'Trending Manga',
+    'Latest Manga',
+    'Popular Manga',
+    'More Popular Manga',
+    'Community Recommendations',
+  ];
+
+  static const List<String> defaultMalAnimeCarousels = [
+    'Big Carousel',
+    'Trending Anime',
+    'Popular Anime',
+    'Top Anime',
+    'Upcoming Anime',
+    'Community Recommendations',
+  ];
+
+  static const List<String> defaultMalMangaCarousels = [
+    'Big Carousel',
+    'Trending Manga',
+    'Top Manga',
+    'Top Manhwa',
+    'Top Manhua',
+    'Community Recommendations',
+  ];
+
+  static const List<String> defaultSimklMovieCarousels = [
+    'Big Carousel',
+    'Trending Movies',
+    'Korean Movies',
+    'US Movies',
+    'UK Movies',
+    'Canadian Movies',
+    'Community Recommendations',
+  ];
+
+  static const List<String> defaultSimklSeriesCarousels = [
+    'Big Carousel',
+    'Trending Series',
+    'K-Dramas',
+    'J-Dramas',
+    'US Shows',
+    'UK Shows',
+    'Canadian Shows',
+    'Community Recommendations',
+  ];
+
+  final RxList<CarouselItem> anilistAnimeCarousels = <CarouselItem>[].obs;
+  final RxList<CarouselItem> anilistMangaCarousels = <CarouselItem>[].obs;
+  final RxList<CarouselItem> malAnimeCarousels = <CarouselItem>[].obs;
+  final RxList<CarouselItem> malMangaCarousels = <CarouselItem>[].obs;
+  final RxList<CarouselItem> simklMovieCarousels = <CarouselItem>[].obs;
+  final RxList<CarouselItem> simklSeriesCarousels = <CarouselItem>[].obs;
   RxBool enableBetaUpdates = false.obs;
   RxBool showUpdateNotifications = false.obs;
   RxBool writeLogToFile = false.obs;
   RxBool showHomeContinueWatching = true.obs;
+  RxBool hideWatchedContinueWatching = true.obs;
+  final Rx<Map<String, bool>> homeCustomLists = Rx<Map<String, bool>>({});
+  final Rx<Map<String, bool>> anilistHomeCustomLists = Rx<Map<String, bool>>({});
+  final Rx<Map<String, bool>> malHomeTagLists = Rx<Map<String, bool>>({});
+  RxBool showExtensionRepoBadge = false.obs;
   Rxn<DisplayMode> preferredDisplayMode = Rxn<DisplayMode>();
   Rxn<DisplayMode> activeDisplayMode = Rxn<DisplayMode>();
   RxList<DisplayMode> supportedModes = <DisplayMode>[].obs;
@@ -118,7 +206,9 @@ class Settings extends GetxController {
         ReaderKeys.readerControlTheme.get<String>('default');
     chapterStyleRx.value = ReaderKeys.chapterStyle.get<String>('compact');
     progressSliderStyleRx.value =
-        PlayerUiKeys.progressSliderStyle.get<String>('wavy');
+        PlayerUiKeys.progressSliderStyle.get<String>('defaultm3');
+    overrideSliderThemeRx.value =
+        PlayerUiKeys.overrideSliderTheme.get<bool>(false);
 
     final savedCardStyleJson =
         UISettingsKeys.customCardStyleJson.get<String>('');
@@ -132,6 +222,14 @@ class Settings extends GetxController {
     customCardStyleRx = Rx<CardCustomization>(initialCustomStyle);
 
     useAlternateTitle.value = General.useAlternateTitle.get<bool>(false);
+    titleLanguageOverride.value =
+        General.titleLanguageOverride.get<String>('SERVICE_DEFAULT');
+    malIncludeNsfw.value = General.malIncludeNsfw.get<bool>(false);
+    malListSortOrder.value =
+        General.malListSortOrder.get<String>('list_updated_at');
+    for (final section in CarouselSection.values) {
+      _loadCarouselSection(section);
+    }
     isIncognito.value = General.incognitoMode.get<bool>(false);
     enableBetaUpdates.value = General.enableBetaUpdates.get<bool>(false);
     showUpdateNotifications.value =
@@ -139,6 +237,13 @@ class Settings extends GetxController {
     writeLogToFile.value = General.writeLogToFile.get<bool>(false);
     showHomeContinueWatching.value =
         General.showHomeContinueWatching.get<bool>(true);
+    hideWatchedContinueWatching.value =
+        General.hideWatchedContinueWatching.get<bool>(true);
+    _loadHomeCustomLists();
+    _loadBoolMapPref(General.anilistHomeCustomLists, anilistHomeCustomLists);
+    _loadBoolMapPref(General.malHomeTagLists, malHomeTagLists);
+    showExtensionRepoBadge.value =
+        General.showExtensionRepoBadge.get<bool>(false);
     customLogDirectory.value = General.customLogDirectory.get<String>("");
 
     downloadPath.value = DownloadKeys.downloadPath.get<String>("");
@@ -185,10 +290,20 @@ class Settings extends GetxController {
     UISettingsKeys.enableSeekPreview.set(enabled);
   }
 
+  final RxBool ambientMode = PlayerKeys.ambientMode.get<bool>(false).obs;
+
+  void setAmbientMode(bool enabled) {
+    ambientMode.value = enabled;
+    PlayerKeys.ambientMode.set(enabled);
+  }
+
   void toggleIncognito([bool? value]) {
     final next = value ?? !isIncognito.value;
     isIncognito.value = next;
     General.incognitoMode.set(next);
+    if (next && Get.isRegistered<DiscordRPCController>()) {
+      unawaited(Get.find<DiscordRPCController>().clearPresence());
+    }
   }
 
   Future<void> _initDisplayModes() async {
@@ -350,6 +465,182 @@ class Settings extends GetxController {
     General.showHomeContinueWatching.set(value);
   }
 
+  void saveShowExtensionRepoBadge(bool value) {
+    showExtensionRepoBadge.value = value;
+    General.showExtensionRepoBadge.set(value);
+  }
+
+  void saveHideWatchedContinueWatching(bool value) {
+    hideWatchedContinueWatching.value = value;
+    General.hideWatchedContinueWatching.set(value);
+  }
+
+  static String homeCustomListKey(int mediaTypeIndex, String listName) =>
+      '$mediaTypeIndex::$listName';
+
+  static ({int mediaTypeIndex, String listName})? parseHomeCustomListKey(
+      String key) {
+    final sep = key.indexOf('::');
+    if (sep <= 0) return null;
+    final idx = int.tryParse(key.substring(0, sep));
+    final name = key.substring(sep + 2);
+    if (idx == null || name.isEmpty) return null;
+    return (mediaTypeIndex: idx, listName: name);
+  }
+
+  void _loadHomeCustomLists() {
+    final raw = General.homeCustomLists.get<String>('');
+    if (raw.isEmpty) {
+      homeCustomLists.value = {};
+      return;
+    }
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        homeCustomLists.value = {
+          for (final entry in decoded.entries)
+            entry.key.toString(): entry.value == true,
+        };
+      }
+    } catch (_) {
+      homeCustomLists.value = {};
+    }
+  }
+
+  void saveHomeCustomLists(Map<String, bool> map) {
+    final copy = Map<String, bool>.from(map);
+    homeCustomLists.value = copy;
+    General.homeCustomLists.set(jsonEncode(copy));
+  }
+
+  Map<String, bool> resolveHomeCustomListsMap(List<CustomList> lists) {
+    final validKeys = <String>{};
+    for (final list in lists) {
+      final name = list.listName?.trim() ?? '';
+      if (name.isEmpty) continue;
+      validKeys.add(homeCustomListKey(list.mediaTypeIndex, name));
+    }
+    final result = <String, bool>{};
+    for (final entry in homeCustomLists.value.entries) {
+      if (validKeys.contains(entry.key)) {
+        result[entry.key] = entry.value;
+      }
+    }
+    for (final key in validKeys) {
+      result.putIfAbsent(key, () => false);
+    }
+    return result;
+  }
+
+  static String scopedHomeListKey(bool isManga, String listName) =>
+      '${isManga ? 'manga' : 'anime'}::$listName';
+
+  static String anilistCustomListKey(bool isManga, String listName) =>
+      scopedHomeListKey(isManga, listName);
+
+  static ({bool isManga, String listName})? parseAnilistCustomListKey(
+      String key) {
+    final sep = key.indexOf('::');
+    if (sep <= 0) return null;
+    final prefix = key.substring(0, sep);
+    final name = key.substring(sep + 2);
+    if ((prefix != 'anime' && prefix != 'manga') || name.isEmpty) return null;
+    return (isManga: prefix == 'manga', listName: name);
+  }
+
+  void _loadBoolMapPref(General key, Rx<Map<String, bool>> target) {
+    final raw = key.get<String>('');
+    if (raw.isEmpty) {
+      target.value = {};
+      return;
+    }
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        target.value = {
+          for (final entry in decoded.entries)
+            entry.key.toString(): entry.value == true,
+        };
+      }
+    } catch (_) {
+      target.value = {};
+    }
+  }
+
+  void _saveBoolMapPref(
+    General key,
+    Rx<Map<String, bool>> target,
+    Map<String, bool> map,
+  ) {
+    final copy = Map<String, bool>.from(map);
+    target.value = copy;
+    key.set(jsonEncode(copy));
+  }
+
+  Map<String, bool> _resolveScopedListsMap(
+    Map<String, bool> stored,
+    Map<String, List<TrackedMedia>> animeLists,
+    Map<String, List<TrackedMedia>> mangaLists, {
+    Iterable<String> extraAnimeNames = const [],
+    Iterable<String> extraMangaNames = const [],
+    bool preferExtraNamesOnly = false,
+  }) {
+    final validKeys = <String>{
+      if (!preferExtraNamesOnly) ...[
+        for (final name in animeLists.keys) scopedHomeListKey(false, name),
+        for (final name in mangaLists.keys) scopedHomeListKey(true, name),
+      ],
+      for (final name in extraAnimeNames)
+        if (name.trim().isNotEmpty) scopedHomeListKey(false, name.trim()),
+      for (final name in extraMangaNames)
+        if (name.trim().isNotEmpty) scopedHomeListKey(true, name.trim()),
+    };
+    final result = <String, bool>{};
+    for (final entry in stored.entries) {
+      if (validKeys.contains(entry.key)) {
+        result[entry.key] = entry.value;
+      }
+    }
+    for (final key in validKeys) {
+      result.putIfAbsent(key, () => false);
+    }
+    return result;
+  }
+
+  void saveAnilistHomeCustomLists(Map<String, bool> map) =>
+      _saveBoolMapPref(General.anilistHomeCustomLists, anilistHomeCustomLists, map);
+
+  void saveMalHomeTagLists(Map<String, bool> map) =>
+      _saveBoolMapPref(General.malHomeTagLists, malHomeTagLists, map);
+
+  Map<String, bool> resolveAnilistCustomListsMap(
+    Map<String, List<TrackedMedia>> animeLists,
+    Map<String, List<TrackedMedia>> mangaLists, {
+    Iterable<String> extraAnimeNames = const [],
+    Iterable<String> extraMangaNames = const [],
+    bool preferExtraNamesOnly = false,
+  }) {
+    return _resolveScopedListsMap(
+      anilistHomeCustomLists.value,
+      animeLists,
+      mangaLists,
+      extraAnimeNames: extraAnimeNames,
+      extraMangaNames: extraMangaNames,
+      preferExtraNamesOnly: preferExtraNamesOnly,
+    );
+  }
+
+  Map<String, bool> resolveMalTagListsMap(
+    Map<String, List<TrackedMedia>> animeLists,
+    Map<String, List<TrackedMedia>> mangaLists,
+  ) {
+    return _resolveScopedListsMap(
+      malHomeTagLists.value,
+      animeLists,
+      mangaLists,
+    );
+  }
+
   void showWelcomeDialog(BuildContext context) {
     if (General.isFirstTime.get<bool>(true)) {
       showWelcomeDialogg(context);
@@ -429,6 +720,13 @@ class Settings extends GetxController {
   set tileIconShape(int value) {
     uiSettings.update((s) => s?.tileIconShape = value);
     UISettingsKeys.tileIconShape.set(value);
+  }
+
+  bool get nestedHeaderBackOutside =>
+      _getUISetting((s) => s.nestedHeaderBackOutside);
+  set nestedHeaderBackOutside(bool value) {
+    uiSettings.update((s) => s?.nestedHeaderBackOutside = value);
+    UISettingsKeys.nestedHeaderBackOutside.set(value);
   }
 
   String get appFontFamily => _getUISetting((s) => s.appFontFamily);
@@ -584,39 +882,43 @@ class Settings extends GetxController {
         Get.isRegistered<ServiceHandler>() ? Get.find<ServiceHandler>() : null;
     final isExtensionsService =
         authService?.serviceType.value == ServicesType.extensions;
+    final isOfflineService =
+        authService?.serviceType.value == ServicesType.offline;
 
-    final defaultTabs = useLegacyNavbar
-        ? (isExtensionsService
-            ? [
-                'Home',
-                'Anime',
-                'Manga',
-                'Library',
-                'Stats',
-                if (isDesktop) 'Extensions'
-              ]
-            : (isDesktop
-                ? ['Home', 'Anime', 'Manga', 'Library', 'Stats', 'Extensions']
-                : ['Home', 'Anime', 'Manga', 'Library', 'Stats']))
-        : (isExtensionsService
-            ? [
-                'Home',
-                'Discover',
-                'Library',
-                'History',
-                'Stats',
-                if (isDesktop) 'Extensions'
-              ]
-            : (isDesktop
+    final defaultTabs = isOfflineService
+        ? const ['Home', 'Anime', 'Manga', 'Novel', 'Library']
+        : (useLegacyNavbar
+            ? (isExtensionsService
+                ? [
+                    'Home',
+                    'Anime',
+                    'Manga',
+                    'Library',
+                    'Stats',
+                    if (isDesktop) 'Extensions'
+                  ]
+                : (isDesktop
+                    ? ['Home', 'Anime', 'Manga', 'Library', 'Stats', 'Extensions']
+                    : ['Home', 'Anime', 'Manga', 'Library', 'Stats']))
+            : (isExtensionsService
                 ? [
                     'Home',
                     'Discover',
                     'Library',
                     'History',
                     'Stats',
-                    'Extensions'
+                    if (isDesktop) 'Extensions'
                   ]
-                : ['Home', 'Discover', 'Library', 'History', 'Stats']));
+                : (isDesktop
+                    ? [
+                        'Home',
+                        'Discover',
+                        'Library',
+                        'History',
+                        'Stats',
+                        'Extensions'
+                      ]
+                    : ['Home', 'Discover', 'Library', 'History', 'Stats'])));
 
     if (raw.isEmpty) {
       return defaultTabs;
@@ -636,6 +938,71 @@ class Settings extends GetxController {
     uiSettings.refresh();
     update();
   }
+
+  static const List<CarouselItem> defaultDetailsTabs = [
+    (id: 'overview', enabled: true),
+    (id: 'content', enabled: true),
+    (id: 'comments', enabled: true),
+  ];
+
+  String get defaultHomeTab =>
+      UISettingsKeys.defaultHomeTab.get<String>('Home');
+  set defaultHomeTab(String value) {
+    UISettingsKeys.defaultHomeTab.set(value);
+    uiSettings.refresh();
+    update();
+  }
+
+  String get defaultDetailsTab =>
+      UISettingsKeys.defaultDetailsTab.get<String>('overview');
+  set defaultDetailsTab(String value) {
+    UISettingsKeys.defaultDetailsTab.set(value);
+    uiSettings.refresh();
+    update();
+  }
+
+  List<CarouselItem> get detailsTabsConfig {
+    final raw = UISettingsKeys.detailsTabsConfig.get<String>('');
+    if (raw.isEmpty) return List<CarouselItem>.from(defaultDetailsTabs);
+    try {
+      final decoded = jsonDecode(raw) as List<dynamic>;
+      final parsed = <CarouselItem>[];
+      final seen = <String>{};
+      for (final item in decoded) {
+        if (item is Map) {
+          final id = item['id']?.toString() ?? '';
+          if (defaultDetailsTabs.any((d) => d.id == id) && seen.add(id)) {
+            parsed.add((id: id, enabled: item['enabled'] != false));
+          }
+        }
+      }
+      for (final def in defaultDetailsTabs) {
+        if (seen.add(def.id)) parsed.add(def);
+      }
+      if (!parsed.any((e) => e.enabled) && parsed.isNotEmpty) {
+        parsed[0] = (id: parsed[0].id, enabled: true);
+      }
+      return parsed;
+    } catch (_) {
+      return List<CarouselItem>.from(defaultDetailsTabs);
+    }
+  }
+
+  set detailsTabsConfig(List<CarouselItem> items) {
+    final normalized = List<CarouselItem>.from(items);
+    if (!normalized.any((e) => e.enabled) && normalized.isNotEmpty) {
+      normalized[0] = (id: normalized[0].id, enabled: true);
+    }
+    final encoded = jsonEncode(
+      normalized.map((e) => {'id': e.id, 'enabled': e.enabled}).toList(),
+    );
+    UISettingsKeys.detailsTabsConfig.set(encoded);
+    uiSettings.refresh();
+    update();
+  }
+
+  List<String> get enabledDetailsTabs =>
+      detailsTabsConfig.where((e) => e.enabled).map((e) => e.id).toList();
 
   double get bottomNavBarMargin => _getUISetting((s) => s.bottomNavBarMargin);
   set bottomNavBarMargin(double value) {
@@ -815,6 +1182,12 @@ class Settings extends GetxController {
     PlayerUiKeys.progressSliderStyle.set(value);
   }
 
+  bool get overrideSliderTheme => overrideSliderThemeRx.value;
+  set overrideSliderTheme(bool value) {
+    overrideSliderThemeRx.value = value;
+    PlayerUiKeys.overrideSliderTheme.set(value);
+  }
+
   String get mediaIndicatorTheme => mediaIndicatorThemeRx.value;
   set mediaIndicatorTheme(String value) {
     mediaIndicatorThemeRx.value = value;
@@ -870,6 +1243,12 @@ class Settings extends GetxController {
     PlayerSettingsKeys.autoSkipFiller.set(value);
   }
 
+  bool get enableAniSkip => _getPlayerSetting((s) => s.enableAniSkip);
+  set enableAniSkip(bool value) {
+    playerSettings.update((s) => s?.enableAniSkip = value);
+    PlayerSettingsKeys.enableAniSkip.set(value);
+  }
+
   bool get enableScreenshot => _getPlayerSetting((s) => s.enableScreenshot);
   set enableScreenshot(bool value) {
     playerSettings.update((s) => s?.enableScreenshot = value);
@@ -880,6 +1259,20 @@ class Settings extends GetxController {
   set enableHoldToSeek(bool value) {
     playerSettings.update((s) => s?.enableHoldToSeek = value);
     PlayerSettingsKeys.enableHoldToSeek.set(value);
+  }
+
+  bool get relativeHoldSpeed =>
+      _getPlayerSetting((s) => s.relativeHoldSpeed);
+  set relativeHoldSpeed(bool value) {
+    playerSettings.update((s) => s?.relativeHoldSpeed = value);
+    PlayerSettingsKeys.relativeHoldSpeed.set(value);
+  }
+
+  bool get pauseOnPaneOpen =>
+      _getPlayerSetting((s) => s.pauseOnPaneOpen);
+  set pauseOnPaneOpen(bool value) {
+    playerSettings.update((s) => s?.pauseOnPaneOpen = value);
+    PlayerSettingsKeys.pauseOnPaneOpen.set(value);
   }
 
   bool get enableSlideToSeek => _getPlayerSetting((s) => s.enableSlideToSeek);
@@ -996,5 +1389,140 @@ class Settings extends GetxController {
     currentCards[key] = value;
     uiSettings.update((s) => s?.homePageCardsSimkl = currentCards);
     UISettingsKeys.homePageCardsSimkl.set(jsonEncode(currentCards));
+  }
+
+  (RxList<CarouselItem>, UISettingsKeys, List<String>) _carouselMeta(
+    CarouselSection section,
+  ) {
+    return switch (section) {
+      CarouselSection.anilistAnime => (
+          anilistAnimeCarousels,
+          UISettingsKeys.anilistAnimeCarousels,
+          defaultAnilistAnimeCarousels,
+        ),
+      CarouselSection.anilistManga => (
+          anilistMangaCarousels,
+          UISettingsKeys.anilistMangaCarousels,
+          defaultAnilistMangaCarousels,
+        ),
+      CarouselSection.malAnime => (
+          malAnimeCarousels,
+          UISettingsKeys.malAnimeCarousels,
+          defaultMalAnimeCarousels,
+        ),
+      CarouselSection.malManga => (
+          malMangaCarousels,
+          UISettingsKeys.malMangaCarousels,
+          defaultMalMangaCarousels,
+        ),
+      CarouselSection.simklMovie => (
+          simklMovieCarousels,
+          UISettingsKeys.simklMovieCarousels,
+          defaultSimklMovieCarousels,
+        ),
+      CarouselSection.simklSeries => (
+          simklSeriesCarousels,
+          UISettingsKeys.simklSeriesCarousels,
+          defaultSimklSeriesCarousels,
+        ),
+    };
+  }
+
+  void _loadCarouselSection(CarouselSection section) {
+    final (target, dbKey, defaults) = _carouselMeta(section);
+    final result = <CarouselItem>[];
+    final seen = <String>{};
+    final raw = dbKey.get<String>('');
+    if (raw.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is List) {
+          for (final entry in decoded) {
+            if (entry is Map) {
+              final id = entry['id']?.toString();
+              final enabled = entry['enabled'];
+              if (id != null &&
+                  defaults.contains(id) &&
+                  seen.add(id) &&
+                  enabled is bool) {
+                result.add((id: id, enabled: enabled));
+              }
+            }
+          }
+        }
+      } catch (_) {}
+    }
+    for (final id in defaults) {
+      if (seen.add(id)) {
+        result.add((id: id, enabled: true));
+      }
+    }
+    target.assignAll(result);
+  }
+
+  void _saveCarouselSection(CarouselSection section) {
+    final (target, dbKey, _) = _carouselMeta(section);
+    final encoded = [
+      for (final item in target) {'id': item.id, 'enabled': item.enabled},
+    ];
+    dbKey.set(jsonEncode(encoded));
+  }
+
+  RxList<CarouselItem> carouselsFor(CarouselSection section) =>
+      _carouselMeta(section).$1;
+
+  bool isCarouselEnabled(CarouselSection section, String id) {
+    for (final item in _carouselMeta(section).$1) {
+      if (item.id == id) return item.enabled;
+    }
+    return true;
+  }
+
+  void toggleCarousel(CarouselSection section, String id) {
+    final target = _carouselMeta(section).$1;
+    final idx = target.indexWhere((e) => e.id == id);
+    if (idx == -1) return;
+    final item = target[idx];
+    target[idx] = (id: item.id, enabled: !item.enabled);
+    _saveCarouselSection(section);
+  }
+
+  void reorderCarousel(CarouselSection section, int oldIndex, int newIndex) {
+    final target = _carouselMeta(section).$1;
+    if (oldIndex < newIndex) newIndex -= 1;
+    final moved = target.removeAt(oldIndex);
+    target.insert(newIndex, moved);
+    _saveCarouselSection(section);
+  }
+
+  void setAllCarousels(CarouselSection section, bool enabled) {
+    final target = _carouselMeta(section).$1;
+    target.assignAll([
+      for (final item in target) (id: item.id, enabled: enabled),
+    ]);
+    _saveCarouselSection(section);
+  }
+
+  void resetCarousels(CarouselSection section) {
+    final (target, _, defaults) = _carouselMeta(section);
+    target.assignAll([
+      for (final id in defaults) (id: id, enabled: true),
+    ]);
+    _saveCarouselSection(section);
+  }
+
+  void setTitleLanguageOverride(String value) {
+    titleLanguageOverride.value = value;
+    General.titleLanguageOverride.set(value);
+  }
+
+  void setMalIncludeNsfw(bool value) {
+    malIncludeNsfw.value = value;
+    General.malIncludeNsfw.set(value);
+  }
+
+  void setMalListSortOrder(String value) {
+    malListSortOrder.value = value;
+    General.malListSortOrder.set(value);
   }
 }

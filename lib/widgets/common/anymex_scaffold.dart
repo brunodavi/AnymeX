@@ -64,7 +64,7 @@ class AnymeXScaffold extends StatelessWidget {
   final ValueChanged<String>? onHeaderSearchChanged;
   final ValueChanged<String>? onHeaderSearchSubmitted;
   final VoidCallback? onHeaderSearchClear;
-  final String headerSearchHint;
+  final String? headerSearchHint;
 
   const AnymeXScaffold({
     super.key,
@@ -106,11 +106,24 @@ class AnymeXScaffold extends StatelessWidget {
     this.onHeaderSearchChanged,
     this.onHeaderSearchSubmitted,
     this.onHeaderSearchClear,
-    this.headerSearchHint = 'Search...',
+    this.headerSearchHint,
     this.isOled,
   });
 
   static final Map<String, ColorScheme> _colorSchemeCache = {};
+
+  // Existence of the liquid background file, checked once per path instead
+  // of on every build: synchronous disk I/O on the UI thread causes jank.
+  // A stale entry only matters if the file is deleted externally while the
+  // app runs (Image.file then falls back to the container colour) — the
+  // path is cleared at startup in main.dart.
+  static final Map<String, bool> _liquidBgExistsCache = {};
+
+  static bool _liquidBgExists(String path) {
+    if (path.isEmpty) return false;
+    return _liquidBgExistsCache.putIfAbsent(
+        path, () => File(path).existsSync());
+  }
 
   ColorScheme _getTheme(BuildContext context, Settings settings) {
     if (color.isEmpty || !settings.usePosterColor) {
@@ -192,12 +205,7 @@ class AnymeXScaffold extends StatelessWidget {
       restorationId: restorationId,
     );
 
-    final ch = (isDesktop && !disabled && !extendBehindTitleBar)
-        ? Container(
-            margin: const EdgeInsets.only(top: 40),
-            child: scaffold,
-          )
-        : scaffold;
+    final ch = scaffold;
 
     return Obx(() {
       settings.liquidBackgroundPath;
@@ -279,7 +287,8 @@ class AnymeXScaffold extends StatelessWidget {
     required bool isOled,
     required Widget child,
   }) {
-    final hasCustomBg = settingsController.liquidBackgroundPath.isNotEmpty;
+    final hasCustomBg =
+        _liquidBgExists(settingsController.liquidBackgroundPath);
     final imagePath = hasCustomBg
         ? "file://${settingsController.liquidBackgroundPath}"
         : 'assets/images/bg_glass.png';
@@ -560,7 +569,7 @@ class _HeaderBodyShell extends StatefulWidget {
   final ValueChanged<String>? onSearchChanged;
   final ValueChanged<String>? onSearchSubmitted;
   final VoidCallback? onSearchClear;
-  final String searchHint;
+  final String? searchHint;
   final Widget child;
 
   const _HeaderBodyShell({
@@ -574,7 +583,7 @@ class _HeaderBodyShell extends StatefulWidget {
     this.onSearchChanged,
     this.onSearchSubmitted,
     this.onSearchClear,
-    this.searchHint = 'Search...',
+    this.searchHint,
     required this.child,
   });
 

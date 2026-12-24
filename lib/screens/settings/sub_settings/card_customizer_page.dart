@@ -16,6 +16,7 @@ import 'package:anymex_extension_runtime_bridge/Models/Source.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:iconsax/iconsax.dart';
+import 'package:anymex/l10n/l10n_extension.dart';
 
 class CardCustomizerPage extends StatefulWidget {
   const CardCustomizerPage({super.key});
@@ -41,41 +42,64 @@ class _CardCustomizerPageState extends State<CardCustomizerPage> {
     super.initState();
     registerBuiltInMediaCardStyles();
 
+    const sampleProgress = ['8 | 12', '24 | 28', '1050 | 1100', '5 | 12'];
+    const sampleUserScores = ['90', null, '85', null];
     final converted = convertData(trendingAnimes.take(4).toList());
-    _sampleCards = converted.isNotEmpty
+    final rawSamples = converted.isNotEmpty
         ? converted
         : [
             CarouselData(
               id: '1',
-              title: 'Solo Leveling Season 2 – Arise from the Shadow',
+              title: context.l10n.soloLevelingSeason2AriseFrom,
               poster:
                   'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx176496-zEa7w0t8V90a.jpg',
-              extraData: '8.6',
+              extraData: '8 | 12',
+              rating: '8.6',
               source: '12',
               releasing: true,
               servicesType: ServicesType.anilist,
             ),
             CarouselData(
               id: '2',
-              title: 'Frieren: Beyond Journey\'s End',
+              title: context.l10n.frierenBeyondJourneySEnd,
               poster:
                   'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx154587-n2bJDnUhdwio.png',
-              extraData: '9.3',
+              extraData: '24 | 28',
+              rating: '9.3',
               source: '28',
               releasing: false,
               servicesType: ServicesType.anilist,
             ),
             CarouselData(
               id: '3',
-              title: 'BLEACH: Thousand-Year Blood War',
+              title: context.l10n.bleachThousandYearBloodWar,
               poster:
                   'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx114446-2t352pD3F95p.jpg',
-              extraData: '8.8',
+              extraData: '1050 | 1100',
+              rating: '8.8',
               source: '14',
               releasing: true,
               servicesType: ServicesType.anilist,
             ),
           ];
+
+    _sampleCards = List<CarouselData>.generate(rawSamples.length, (i) {
+      final item = rawSamples[i];
+      return CarouselData(
+        id: item.id,
+        title: item.title,
+        romajiTitle: item.romajiTitle,
+        englishTitle: item.englishTitle,
+        poster: item.poster,
+        extraData: sampleProgress[i % sampleProgress.length],
+        userScore: sampleUserScores[i % sampleUserScores.length],
+        rating: item.rating ?? item.extraData ?? '8.5',
+        source: item.source,
+        args: item.args,
+        servicesType: item.servicesType,
+        releasing: item.releasing,
+      );
+    });
   }
 
   int _indexFromStyleName(String name) => switch (name) {
@@ -112,9 +136,9 @@ class _CardCustomizerPageState extends State<CardCustomizerPage> {
 
     return AnymeXScaffold(
       showHeader: true,
-      headerTitle: 'Card Customizer',
+      headerTitle: context.l10n.cardCustomizer,
       headerAction: IconButton(
-        tooltip: 'Reset to Default',
+        tooltip: context.l10n.resetToDefault2,
         icon: const Icon(Icons.refresh_rounded),
         onPressed: _reset,
       ),
@@ -164,7 +188,7 @@ class _CardCustomizerPageState extends State<CardCustomizerPage> {
                       size: 16, color: context.colors.primary),
                   const SizedBox(width: 8),
                   AnymeXText(
-                    'Live Preview',
+                    context.l10n.livePreview,
                     size: 13,
                     variant: TextVariant.bold,
                     color: context.colors.primary,
@@ -217,12 +241,12 @@ class _CardCustomizerPageState extends State<CardCustomizerPage> {
       final currentName = _styleNameFromIndex(settings.cardStyle);
 
       return AnymeXSectionBuilder(
-        title: 'Card Style',
+        title: context.l10n.cardStyle,
         children: [
           AnymeXTile.pills<String>(
             icon: Iconsax.category,
-            title: 'Preset Style',
-            subtitle: 'Choose from 5 authentic built-in designs',
+            title: context.l10n.presetStyle,
+            subtitle: context.l10n.chooseFrom5AuthenticBuiltIn,
             value: currentName,
             options: _styleOptions,
             onChanged: (selected) {
@@ -242,12 +266,12 @@ class _CardCustomizerPageState extends State<CardCustomizerPage> {
       final config = settings.cardCustomization;
 
       return AnymeXSectionBuilder(
-        title: 'Sizing & Geometry',
+        title: context.l10n.sizingGeometry,
         children: [
           AnymeXTile.slider(
             icon: Iconsax.size,
-            title: 'Card Size',
-            subtitle: 'Scale cards proportionally without distortion',
+            title: context.l10n.cardSize,
+            subtitle: context.l10n.scaleCardsProportionallyWithoutDistortion,
             value: config.scale,
             min: 0.75,
             max: 1.35,
@@ -260,8 +284,8 @@ class _CardCustomizerPageState extends State<CardCustomizerPage> {
           ),
           AnymeXTile.toggle(
             icon: Iconsax.rotate_right,
-            title: 'Landscape Cards',
-            subtitle: 'Format cards in 16:9 widescreen orientation',
+            title: context.l10n.landscapeCards,
+            subtitle: context.l10n.formatCardsIn169Widescreen,
             value: config.isLandscape,
             onChanged: (val) {
               _update((c) => c.copyWith(isLandscape: val));
@@ -270,8 +294,8 @@ class _CardCustomizerPageState extends State<CardCustomizerPage> {
           if (!config.isLandscape)
             AnymeXTile.pills<String>(
               icon: Icons.aspect_ratio_rounded,
-              title: 'Aspect Ratio',
-              subtitle: 'Select poster image aspect ratio',
+              title: context.l10n.aspectRatio,
+              subtitle: context.l10n.selectPosterImageAspectRatio,
               value: config.aspectRatio,
               options: const ['2:3', '3:4', '1:1', '9:16'],
               onChanged: (val) {
@@ -283,12 +307,12 @@ class _CardCustomizerPageState extends State<CardCustomizerPage> {
             ),
           AnymeXTile.pills<int>(
             icon: Iconsax.textalign_left,
-            title: 'Title Lines',
-            subtitle: 'Maximum number of title lines displayed',
+            title: context.l10n.titleLines,
+            subtitle: context.l10n.maximumNumberOfTitleLinesDisplayed,
             value: config.titleLines,
             options: const [1, 2, 3],
             optionLabelTransformer: (lines) =>
-                '$lines ${lines == 1 ? "Line" : "Lines"}',
+                context.l10n.linesCount(lines),
             onChanged: (val) {
               _update((c) => c.copyWith(titleLines: val));
             },

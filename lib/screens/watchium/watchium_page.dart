@@ -138,7 +138,7 @@ class _WatchiumPageState extends State<WatchiumPage> {
     final code = _joinCodeController.text.trim().toUpperCase();
     Logger.i('Join by code: $code', 'WATCHIUM_UI');
     if (code.length != 6) {
-      setState(() => _error = 'Room code must be 6 characters');
+      setState(() => _error = context.l10n.roomCodeMustBe6);
       Logger.w('Join by code: invalid length ${code.length}', 'WATCHIUM_UI');
       return;
     }
@@ -166,7 +166,7 @@ class _WatchiumPageState extends State<WatchiumPage> {
           _showPasswordDialog(code, initialError: err);
         } else {
           setState(() => _error = err);
-          errorSnackBar(err.isEmpty ? 'Failed to join room' : err);
+          errorSnackBar(err.isEmpty ? context.l10n.failedToJoinRoom2 : err);
         }
       }
       return;
@@ -222,12 +222,12 @@ class _WatchiumPageState extends State<WatchiumPage> {
         return;
       }
       setState(() => _error = err);
-      errorSnackBar(err.isEmpty ? 'Failed to join room' : err);
+      errorSnackBar(err.isEmpty ? context.l10n.failedToJoinRoom2 : err);
     }
   }
 
   void _handleJoinSuccess(String code) {
-    snackBar('Joined room $code!');
+    snackBar(context.l10n.joinedRoom(code.toString()));
     final roomState = _watchium.roomState.value;
     final content = roomState?.content;
     if (content != null && content.availableServers.isNotEmpty) {
@@ -255,7 +255,7 @@ class _WatchiumPageState extends State<WatchiumPage> {
               final pw = pwController.text.trim();
               if (pw.isEmpty) {
                 setDialogState(() =>
-                    dialogError = 'Please enter the room password');
+                    dialogError = context.l10n.pleaseEnterRoomPassword);
                 return;
               }
               setDialogState(() {
@@ -282,7 +282,7 @@ class _WatchiumPageState extends State<WatchiumPage> {
                     'WATCHIUM_UI');
                 setDialogState(() {
                   joining = false;
-                  dialogError = err.isEmpty ? 'Failed to join room' : err;
+                  dialogError = err.isEmpty ? context.l10n.failedToJoinRoom2 : err;
                 });
               }
             }
@@ -313,14 +313,13 @@ class _WatchiumPageState extends State<WatchiumPage> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const AnymeXText(
-                              'Password Required',
+                            AnymeXText(context.l10n.passwordRequired,
                               variant: TextVariant.semiBold,
                               size: 15,
                             ),
                             const SizedBox(height: 2),
                             AnymeXText(
-                              'Room $code is private',
+                              context.l10n.roomIsPrivate(code),
                               size: 12,
                               color: cs.onSurface.opaque(0.6),
                             ),
@@ -426,7 +425,7 @@ class _WatchiumPageState extends State<WatchiumPage> {
                           onPressed: joining
                               ? null
                               : () => Get.back(result: false),
-                          child: const AnymeXText('Cancel'),
+                          child: AnymeXText(context.l10n.actionCancel),
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -450,7 +449,7 @@ class _WatchiumPageState extends State<WatchiumPage> {
                                 )
                               : const Icon(Icons.login_rounded, size: 18),
                           label: AnymeXText(
-                            joining ? 'Joining...' : 'Join',
+                            joining ? context.l10n.joining : context.l10n.joinAction,
                             variant: TextVariant.semiBold,
                             size: 14,
                             color: cs.onPrimary,
@@ -524,7 +523,7 @@ class _WatchiumPageState extends State<WatchiumPage> {
                                     color: theme.colorScheme.primary),
                               ),
                               const SizedBox(width: 10),
-                              const AnymeXText('Active Rooms',
+                              AnymeXText(context.l10n.activeRooms,
                                 size: 15,
                                 variant: TextVariant.semiBold,
                               ),
@@ -595,13 +594,13 @@ class _WatchiumPageState extends State<WatchiumPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const AnymeXText('Join with Code',
+                    AnymeXText(context.l10n.joinWithCode,
                       size: 15,
                       variant: TextVariant.semiBold,
                     ),
                     const SizedBox(height: 2),
                     AnymeXText(
-                      'Enter a 6-character room code to join a watch party',
+                      context.l10n.enterA6CharacterRoom,
                       size: 12,
                       color: cs.onSurface.opaque(0.6),
                     ),
@@ -812,8 +811,8 @@ class _WatchiumPageState extends State<WatchiumPage> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: AnymeXText(isJoining
-                          ? 'Joining room $roomCode...'
-                          : 'Failed to join room $roomCode',
+                          ? context.l10n.joiningRoomCode(roomCode)
+                          : context.l10n.failedToJoinRoomCode(roomCode),
                       size: 14,
                       variant: TextVariant.semiBold,
                       color: theme.colorScheme.error,
@@ -836,10 +835,10 @@ class _WatchiumPageState extends State<WatchiumPage> {
                     Logger.i('Force leaving from stuck state', 'WATCHIUM_UI');
                     _watchium.forceLeaveRoom();
                     setState(() => _error = null);
-                    snackBar('Left room');
+                    snackBar(context.l10n.leftRoom);
                   },
                   icon: const Icon(Icons.exit_to_app, size: 16),
-                  label: AnymeXText(isJoining ? 'Cancel' : 'Leave / Reset'),
+                  label: AnymeXText(isJoining ? context.l10n.actionCancel : context.l10n.leaveReset),
                   style: FilledButton.styleFrom(
                     backgroundColor: theme.colorScheme.error,
                   ),
@@ -869,7 +868,7 @@ class _WatchiumPageState extends State<WatchiumPage> {
                 Icon(Icons.people_rounded,
                     color: theme.colorScheme.primary, size: 18),
                 const SizedBox(width: 8),
-                AnymeXText('In Room: ${roomState.code}',
+                AnymeXText(context.l10n.inRoom(roomState.code.toString()),
                   size: 14,
                   variant: TextVariant.semiBold,
                   color: theme.colorScheme.primary,
@@ -883,7 +882,7 @@ class _WatchiumPageState extends State<WatchiumPage> {
                       color: theme.colorScheme.primary,
                       borderRadius: BorderRadius.circular(8),
                     ),
-                    child: AnymeXText('HOST',
+                    child: AnymeXText(context.l10n.hostBadge,
                       size: 10,
                       color: theme.colorScheme.onPrimary,
                     ),
@@ -892,7 +891,7 @@ class _WatchiumPageState extends State<WatchiumPage> {
             ),
             if (roomState.content != null) ...[
               const SizedBox(height: 8),
-              AnymeXText('${roomState.content!.animeTitle} - Episode ${roomState.content!.episodeNumber}',
+              AnymeXText(context.l10n.episode4((roomState.content!.animeTitle).toString(), (roomState.content!.episodeNumber).toString()),
                 size: 12,
               ),
             ],
@@ -930,7 +929,7 @@ class _WatchiumPageState extends State<WatchiumPage> {
                             color: theme.colorScheme.primary,
                             borderRadius: BorderRadius.circular(4),
                           ),
-                          child: AnymeXText('HOST',
+                          child: AnymeXText(context.l10n.hostBadge,
                               style: TextStyle(
                                   fontSize: 9,
                                   color: theme.colorScheme.onPrimary,
@@ -943,7 +942,7 @@ class _WatchiumPageState extends State<WatchiumPage> {
                           constraints: const BoxConstraints(),
                           onPressed: () {
                             _watchium.kickMember(m.userId);
-                            snackBar('Kicked ${m.username}');
+                            snackBar(context.l10n.kicked(m.username.toString()));
                           },
                         ),
                     ],
@@ -954,7 +953,7 @@ class _WatchiumPageState extends State<WatchiumPage> {
             const SizedBox(height: 4),
             Row(
               children: [
-                AnymeXText('${roomState.members.length}/${roomState.maxMembers} members',
+                AnymeXText(context.l10n.members(roomState.members.length.toString(), roomState.maxMembers.toString()),
                   size: 12,
                   color: theme.colorScheme.onSurface.opaque(0.6),
                 ),
@@ -973,7 +972,7 @@ class _WatchiumPageState extends State<WatchiumPage> {
                           content: roomState.content!);
                     },
                     icon: const Icon(Icons.play_arrow, size: 16),
-                    label: const AnymeXText('Play'),
+                    label: AnymeXText(context.l10n.playerPlay),
                     style: TextButton.styleFrom(
                       foregroundColor: theme.colorScheme.primary,
                     ),
@@ -981,10 +980,10 @@ class _WatchiumPageState extends State<WatchiumPage> {
                 TextButton.icon(
                   onPressed: () {
                     _watchium.leaveRoom();
-                    snackBar('Left the room');
+                    snackBar(context.l10n.leftTheRoom);
                   },
                   icon: const Icon(Icons.logout, size: 16),
-                  label: const AnymeXText('Leave'),
+                  label: AnymeXText(context.l10n.leave),
                   style: TextButton.styleFrom(
                     foregroundColor: theme.colorScheme.error,
                   ),
@@ -1017,12 +1016,12 @@ class _WatchiumPageState extends State<WatchiumPage> {
                 Icon(Icons.tv_off_rounded,
                     size: 48, color: theme.colorScheme.onSurface.opaque(0.2)),
                 const SizedBox(height: 12),
-                AnymeXText('No active rooms',
+                AnymeXText(context.l10n.noActiveRooms,
                   size: 14,
                   color: theme.colorScheme.onSurface.opaque(0.5),
                 ),
                 const SizedBox(height: 4),
-                AnymeXText('Rooms will appear here when someone creates one',
+                AnymeXText(context.l10n.roomsWillAppearHereWhenSomeone,
                   size: 12,
                   color: theme.colorScheme.onSurface.opaque(0.3),
                 ),
@@ -1116,7 +1115,7 @@ class _WatchiumPageState extends State<WatchiumPage> {
         return await _showPasswordDialog(code, fromDeepLink: fromDeepLink);
       }
       if (!fromDeepLink) {
-        errorSnackBar(err.isEmpty ? 'Failed to join room' : err);
+        errorSnackBar(err.isEmpty ? context.l10n.failedToJoinRoom2 : err);
       }
       return false;
     }
@@ -1125,14 +1124,14 @@ class _WatchiumPageState extends State<WatchiumPage> {
 
   String _timeAgo(int createdAtMs) {
     final diff = DateTime.now().millisecondsSinceEpoch - createdAtMs;
-    if (diff < 0) return 'Just now';
+    if (diff < 0) return context.l10n.justNowLabel;
     final mins = diff ~/ 60000;
-    if (mins < 1) return 'Just now';
-    if (mins < 60) return '${mins}m ago';
+    if (mins < 1) return context.l10n.justNowLabel;
+    if (mins < 60) return context.l10n.minutesAgoShort((mins).toString());
     final hours = mins ~/ 60;
-    if (hours < 24) return '${hours}h ago';
+    if (hours < 24) return context.l10n.hoursAgoShort((hours).toString());
     final days = hours ~/ 24;
-    return '${days}d ago';
+    return context.l10n.daysAgoShort((days).toString());
   }
 
   Widget _buildRoomCard(ThemeData theme, WatchiumRoomState room) {
@@ -1229,7 +1228,7 @@ class _WatchiumPageState extends State<WatchiumPage> {
                         ),
                         const SizedBox(width: 4),
                         AnymeXText(
-                          room.hasPassword ? 'Private' : 'Open',
+                          room.hasPassword ? context.l10n.private : context.l10n.openLabel,
                           style: TextStyle(
                             color: room.hasPassword
                                 ? Colors.orangeAccent
@@ -1413,7 +1412,7 @@ class _WatchiumPageState extends State<WatchiumPage> {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
-                              AnymeXText('Created · ${_timeAgo(room.createdAt)}',
+                              AnymeXText(context.l10n.created2((_timeAgo(room.createdAt)).toString()),
                                 size: 11,
                                 color: cs.onSurfaceVariant,
                               ),
@@ -1486,7 +1485,7 @@ class _WatchiumPageState extends State<WatchiumPage> {
 
                   // Join button
                   if (isJoinable)
-                    AnymeXText('Join →',
+                    AnymeXText(context.l10n.join,
                       size: 13,
                       variant: TextVariant.semiBold,
                       color: cs.primary,
@@ -1499,7 +1498,7 @@ class _WatchiumPageState extends State<WatchiumPage> {
                         color: cs.surfaceContainerHighest,
                         borderRadius: BorderRadius.circular(6),
                       ),
-                      child: AnymeXText('Full',
+                      child: AnymeXText(context.l10n.full,
                         size: 11,
                         color: cs.onSurfaceVariant,
                       ),

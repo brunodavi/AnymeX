@@ -1,5 +1,4 @@
 import 'package:anymex/l10n/l10n_extension.dart';
-import 'package:get/get.dart';
 import 'dart:convert';
 
 import 'package:anymex/screens/anime/watch/controls/themes/setup/player_control_theme_registry.dart';
@@ -67,7 +66,7 @@ class JsonThemesSheetState extends State<JsonThemesSheet>
       try {
         raw = utf8.decode(bytes);
       } catch (_) {
-        allErrors.add('${file.name}: not valid UTF-8.');
+        allErrors.add(context.l10n.fileNotValidUtf8(file.name));
         continue;
       }
 
@@ -84,12 +83,12 @@ class JsonThemesSheetState extends State<JsonThemesSheet>
       if (allErrors.isNotEmpty && totalAdded == 0 && totalUpdated == 0) {
         _importSuccess = false;
         _importStatus =
-            '✗  ${allErrors.first}${allErrors.length > 1 ? ' (+${allErrors.length - 1} more)' : ''}';
+            '✗  ${allErrors.first}${allErrors.length > 1 ? ' ${context.l10n.plusMoreCount(allErrors.length - 1)}' : ''}';
       } else {
         _importSuccess = true;
         _importStatus = totalAdded + totalUpdated == 0
-            ? 'No new themes found.'
-            : '✓  Added $totalAdded, updated $totalUpdated theme(s)';
+            ? context.l10n.noNewThemesFound
+            : context.l10n.themesAddedUpdated(totalAdded, totalUpdated);
       }
     });
 
@@ -113,14 +112,15 @@ class JsonThemesSheetState extends State<JsonThemesSheet>
       if (importResult.hasErrors) {
         _importSuccess = false;
         _importStatus =
-            '✗  ${importResult.errors.first}${importResult.errors.length > 1 ? ' (+${importResult.errors.length - 1} more)' : ''}';
+            '✗  ${importResult.errors.first}${importResult.errors.length > 1 ? ' ${context.l10n.plusMoreCount(importResult.errors.length - 1)}' : ''}';
       } else if (!importResult.isSuccess) {
         _importSuccess = false;
-        _importStatus = '✗  No themes were imported.';
+        _importStatus = context.l10n.noThemesWereImported;
       } else {
         _importSuccess = true;
-        _importStatus =
-            '✓  Added ${importResult.addedThemeIds.length}, updated ${importResult.updatedThemeIds.length} theme(s)';
+        _importStatus = context.l10n.themesAddedUpdated(
+            importResult.addedThemeIds.length,
+            importResult.updatedThemeIds.length);
       }
     });
 
@@ -133,7 +133,7 @@ class JsonThemesSheetState extends State<JsonThemesSheet>
           builder: (ctx) => AlertDialog(
             title: AnymeXText(context.l10n.removeTheme),
             icon: const Icon(Icons.delete_forever_rounded),
-            content: AnymeXText('Remove "$id"? This cannot be undone.'),
+            content: AnymeXText(context.l10n.removeThisCannotBeUndone(id.toString())),
             actions: [
               TextButton(
                   onPressed: () => Navigator.pop(ctx, false),
@@ -320,7 +320,7 @@ class _ImportActionsRow extends StatelessWidget {
                         strokeWidth: 2.5, color: context.colors.onPrimary),
                   )
                 : const Icon(Icons.file_open_rounded),
-            label: AnymeXText(isImporting ? 'Importing…' : 'Add JSON Files'),
+            label: AnymeXText(isImporting ? context.l10n.importing : context.l10n.addJsonFiles),
           ),
         ),
         const SizedBox(width: 10),
@@ -506,7 +506,7 @@ class _EmptyState extends StatelessWidget {
               style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
           const SizedBox(height: 6),
           AnymeXText(
-            'Add JSON files or paste a URL\nto install custom themes.',
+            context.l10n.addJsonFilesOrPaste,
             textAlign: TextAlign.center,
             style:
                 tt.bodySmall?.copyWith(color: context.colors.onSurfaceVariant),
@@ -545,7 +545,7 @@ Future<String?> _showUrlDialog(BuildContext context) async {
               },
               onSubmitted: (v) {
                 if (v.trim().isEmpty) {
-                  setState(() => error = 'URL is empty gang.');
+                  setState(() => error = context.l10n.urlIsEmptyGang);
                   return;
                 }
                 Navigator.pop(ctx, v.trim());
@@ -560,7 +560,7 @@ Future<String?> _showUrlDialog(BuildContext context) async {
             onPressed: () {
               final v = controller.text.trim();
               if (v.isEmpty) {
-                setState(() => error = 'URL is empty gang.');
+                setState(() => error = context.l10n.urlIsEmptyGang);
                 return;
               }
               Navigator.pop(ctx, v);

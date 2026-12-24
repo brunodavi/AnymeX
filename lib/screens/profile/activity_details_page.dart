@@ -16,8 +16,9 @@ import 'package:anymex/screens/profile/widgets/profile_common.dart';
 import 'package:anymex/services/commentum_service.dart';
 import 'package:anymex/widgets/anymex_widgets/anymex_decorated_avatar.dart';
 
-void showActivityDetailsSheet(BuildContext context, AnilistActivity activity) {
-  showModalBottomSheet(
+Future<void> showActivityDetailsSheet(
+    BuildContext context, AnilistActivity activity) {
+  return showModalBottomSheet<void>(
     context: context,
     useRootNavigator: true,
     isScrollControlled: true,
@@ -315,7 +316,7 @@ class _ActivityDetailsSheetState extends State<ActivityDetailsSheet> {
                     child: ActivityComposerSheet(
                       key: _composerKey,
                       hintText: _editingReplyId != null
-                          ? "Edit reply..."
+                          ? context.l10n.editReplyHint
                           : "Write a reply...",
                       showCancelButton: _editingReplyId != null || _isReplying,
                       onCancel: () {
@@ -427,7 +428,7 @@ class _ActivityDetailsSheetState extends State<ActivityDetailsSheet> {
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 8.0, vertical: 4.0),
                             child: AnymeXText(
-                              'reply',
+                              context.l10n.reply2,
                               style: TextStyle(
                                 fontSize: 12,
                                 color: context.theme.colorScheme.primary,
@@ -444,7 +445,7 @@ class _ActivityDetailsSheetState extends State<ActivityDetailsSheet> {
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 8.0, vertical: 4.0),
                               child: AnymeXText(
-                                'delete',
+                                context.l10n.actionDelete,
                                 style: TextStyle(
                                   fontSize: 12,
                                   color: context.theme.colorScheme.error,
@@ -460,7 +461,7 @@ class _ActivityDetailsSheetState extends State<ActivityDetailsSheet> {
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 8.0, vertical: 4.0),
                               child: AnymeXText(
-                                'edit',
+                                context.l10n.actionEdit,
                                 style: TextStyle(
                                   fontSize: 12,
                                   color: context

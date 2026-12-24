@@ -1,12 +1,16 @@
 
+import 'dart:io';
+
 import 'package:anymex/l10n/l10n_extension.dart';
 import 'package:anymex/controllers/network/dns_manager.dart';
 import 'package:anymex/controllers/network/network_manager.dart';
 import 'package:anymex/database/data_keys/keys.dart';
+import 'package:anymex/screens/settings/sub_settings/settings_performance.dart';
 import 'package:anymex/utils/function.dart';
 import 'package:anymex/utils/theme_extensions.dart';
 import 'package:anymex/widgets/anymex_widgets/anymex_bottomsheet.dart';
 import 'package:anymex/widgets/anymex_widgets/anymex_dialog.dart';
+import 'package:anymex/widgets/anymex_widgets/anymex_tabbar.dart';
 import 'package:anymex/widgets/common/anymex_pills.dart';
 import 'package:anymex/widgets/common/anymex_scaffold.dart';
 import 'package:anymex/widgets/anymex_widgets/anymex_section_builder.dart';
@@ -27,11 +31,12 @@ class SettingsNetwork extends StatefulWidget {
 
 class _SettingsNetworkState extends State<SettingsNetwork> {
   final NetworkManager _network = Get.find<NetworkManager>();
+  int _selectedTab = 0;
 
   String get _currentDnsLabel {
     final customUrl = NetworkKeys.customDnsUrl.get<String>('');
     if (customUrl.isEmpty) {
-      return 'Cloudflare (Default)';
+      return context.l10n.cloudflareDefault;
     }
     final match = DohProvider.forUrl(customUrl);
     return match?.displayName ?? customUrl;
@@ -63,7 +68,25 @@ class _SettingsNetworkState extends State<SettingsNetwork> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              AnymeXSectionBuilder(
+              Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: AnymeXTabBar(
+                  selectTabs: [
+                    context.l10n.network,
+                    context.l10n.performance,
+                  ],
+                  icons: const [
+                    Icons.wifi_rounded,
+                    Icons.speed_rounded,
+                  ],
+                  selectedIndex: _selectedTab,
+                  theme: AnymeXTabBarTheme.expandingCapsule,
+                  size: AnymeXTabBarSize.s,
+                  onTabSelected: (idx) => setState(() => _selectedTab = idx),
+                ),
+              ),
+              if (_selectedTab == 0) ...[
+                AnymeXSectionBuilder(
                 title: context.l10n.requests,
                 children: [
                   AnymeXTile(
@@ -90,12 +113,26 @@ class _SettingsNetworkState extends State<SettingsNetwork> {
               AnymeXSectionBuilder(
                 title: context.l10n.dnsProxy,
                 children: [
-                  AnymeXTile(
+                  AnymeXTile.toggle(
                     icon: Icons.dns_rounded,
                     title: context.l10n.dnsOverHttps,
-                    subtitle: _currentDnsLabel,
-                    onTap: () => _openDnsSheet(context),
+                    subtitle: _network.enableDoh
+                        ? 'Using encrypted DNS ($_currentDnsLabel)'
+                        : 'System DNS (Default)',
+                    value: _network.enableDoh,
+                    onChanged: (val) {
+                      NetworkKeys.enableDoh.set(val);
+                      _network.reinitialize();
+                      setState(() {});
+                    },
                   ),
+                  if (_network.enableDoh)
+                    AnymeXTile(
+                      icon: Icons.swap_horiz_rounded,
+                      title: 'DNS Provider',
+                      subtitle: _currentDnsLabel,
+                      onTap: () => _openDnsSheet(context),
+                    ),
                   AnymeXTile(
                     icon: HugeIcons.strokeRoundedShield01,
                     title: context.l10n.proxy,
@@ -106,7 +143,7 @@ class _SettingsNetworkState extends State<SettingsNetwork> {
               ),
               const SizedBox(height: 16),
               AnymeXSectionBuilder(
-                title: 'Cookies & Storage',
+                title: context.l10n.cookiesStorage,
                 children: [
                   AnymeXTile(
                     icon: Icons.cookie_outlined,
@@ -117,6 +154,8 @@ class _SettingsNetworkState extends State<SettingsNetwork> {
                   ),
                 ],
               ),
+              ] else
+                const SettingsPerformance(embedded: true),
             ],
           ),
         ),
@@ -365,7 +404,7 @@ class _SettingsNetworkState extends State<SettingsNetwork> {
                   _buildSearchStyleInputBar(
                     ctx,
                     controller: controller,
-                    hintText: 'https://cloudflare-dns.com/dns-query',
+                    hintText: 'https://cloudflare-dns.com/dns-query or 192.168.1.50',
                     prefixIcon: Icons.link_rounded,
                     suffixIcon: controller.text.isNotEmpty
                         ? IconButton(
@@ -444,7 +483,7 @@ class _SettingsNetworkState extends State<SettingsNetwork> {
                                       : DohProvider.cloudflare.url;
                                   setSheetState(() {
                                     isTesting = true;
-                                    testStatus = 'Testing...';
+                                    testStatus = context.l10n.testingEllipsis;
                                   });
                                   final result = await _testDns(url);
                                   setSheetState(() {
@@ -496,7 +535,7 @@ class _SettingsNetworkState extends State<SettingsNetwork> {
                           child: AnymeXText(
                             testStatus.isNotEmpty
                                 ? testStatus
-                                : 'Tap to test DNS latency',
+                                : context.l10n.tapToTestDnsLatency,
                             size: 12,
                             color: testStatus.isNotEmpty
                                 ? colors.primary
@@ -761,12 +800,12 @@ class _SettingsNetworkState extends State<SettingsNetwork> {
                                   );
                                   if (pString.isEmpty) {
                                     setSheetState(
-                                        () => testStatus = 'Host is required');
+                                        () => testStatus = context.l10n.hostIsRequired);
                                     return;
                                   }
                                   setSheetState(() {
                                     isTesting = true;
-                                    testStatus = 'Connecting...';
+                                    testStatus = context.l10n.connectingEllipsis;
                                   });
                                   final result = await _testProxy(pString);
                                   setSheetState(() {
@@ -818,7 +857,7 @@ class _SettingsNetworkState extends State<SettingsNetwork> {
                           child: AnymeXText(
                             testStatus.isNotEmpty
                                 ? testStatus
-                                : 'Tap to test proxy latency',
+                                : context.l10n.tapToTestProxyLatency,
                             size: 12,
                             color: testStatus.isNotEmpty
                                 ? colors.primary
@@ -927,6 +966,17 @@ class _SettingsNetworkState extends State<SettingsNetwork> {
   static Future<(bool, String)> _testDns(String url) async {
     final sw = Stopwatch()..start();
     try {
+      final parsedIp = InternetAddress.tryParse(url.trim());
+      if (parsedIp != null) {
+        final socket = await Socket.connect(
+          parsedIp,
+          53,
+          timeout: const Duration(seconds: 3),
+        );
+        socket.destroy();
+        sw.stop();
+        return (true, '${parsedIp.address}:53 · ${sw.elapsedMilliseconds} ms');
+      }
       final addrs = await DnsManager.resolveWithDoh(
         'google.com',
         url,
@@ -935,7 +985,7 @@ class _SettingsNetworkState extends State<SettingsNetwork> {
       sw.stop();
       return addrs.isNotEmpty
           ? (true, '${addrs.first} · ${sw.elapsedMilliseconds} ms')
-          : (false, 'No records returned');
+          : (false, Get.context!.l10n.noRecordsReturned);
     } catch (e) {
       sw.stop();
       final msg = e.toString().split('\n').first;

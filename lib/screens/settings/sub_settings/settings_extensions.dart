@@ -1,5 +1,9 @@
+import 'dart:io';
+
 import 'package:anymex/l10n/l10n_extension.dart';
+import 'package:anymex/services/crash_detector.dart';
 import 'package:anymex/controllers/settings/methods.dart';
+import 'package:anymex/controllers/settings/settings.dart';
 import 'package:anymex/controllers/source/source_controller.dart';
 import 'package:anymex/widgets/common/custom_tiles.dart';
 import 'package:anymex/utils/function.dart';
@@ -14,10 +18,14 @@ import 'package:anymex_extension_runtime_bridge/AnymeXBridge.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import 'package:anymex/screens/settings/sub_settings/settings_addons.dart';
 import 'package:anymex/screens/settings/sub_settings/settings_extension_manager.dart';
 import 'package:anymex/widgets/anymex_widgets/anymex_header.dart';
 import 'package:anymex/widgets/anymex_widgets/anymex_image.dart';
+import 'package:anymex/widgets/anymex_widgets/anymex_section_builder.dart';
+import 'package:anymex/widgets/anymex_widgets/anymex_tabbar.dart';
 import 'package:anymex/widgets/anymex_widgets/anymex_text.dart';
+import 'package:anymex/widgets/anymex_widgets/anymex_tile.dart';
 
 class SettingsExtensions extends StatefulWidget {
   final Function()? onSave;
@@ -41,6 +49,7 @@ class _SettingsExtensionsState extends State<SettingsExtensions> {
       AnymeXRuntimeBridge.controller.isReady.value;
 
   ItemType _tab = ItemType.anime;
+  int _sectionTab = 0;
   bool _didApplyHighlightTab = false;
   final Map<String, bool> _deleting = {};
 
@@ -189,11 +198,25 @@ class _SettingsExtensionsState extends State<SettingsExtensions> {
     );
   }
 
-  Future<void> _addRepos(
+  Future<int> _addRepos(
       ItemType type, List<String> urls, Extension activeManager) async {
+    final before = activeManager.getReposRx(type).value.length;
     await em.addRepos(urls, type, activeManager.id);
+    activeManager.getReposRx(type).refresh();
     widget.onSave?.call();
     if (mounted) setState(() {});
+    final after = activeManager.getReposRx(type).value.length;
+    return (after - before).clamp(0, urls.length);
+  }
+
+  void _confirmRemoveRepo(Repo repo, ItemType type) {
+    AnymeXDialog(
+      title: 'Remove Repository',
+      message: 'Are you sure you want to remove "${_path(repo.url)}"?',
+      confirmText: context.l10n.remove,
+      cancelText: context.l10n.cancel,
+      onConfirm: () => _removeRepo(repo, type),
+    ).show(context);
   }
 
   Future<void> _removeRepo(Repo repo, ItemType type) async {
@@ -219,9 +242,18 @@ class _SettingsExtensionsState extends State<SettingsExtensions> {
         manager: targetManager,
         colors: context.colors,
         onAdd: (urls) async {
-          await _addRepos(_tab, urls, targetManager);
-          if (mounted) {
-            snackBar('${urls.length} repo${urls.length > 1 ? 's' : ''} added');
+          try {
+            final added = await _addRepos(_tab, urls, targetManager);
+            if (!mounted) return;
+            if (added > 0) {
+              snackBar(context.l10n.reposAddedCount(added));
+            } else {
+              snackBar('Could not save repository. Check the URL and try again.');
+            }
+          } catch (e) {
+            if (mounted) {
+              snackBar('Failed to add repository: $e');
+            }
           }
         },
       ),
@@ -273,10 +305,52 @@ class _SettingsExtensionsState extends State<SettingsExtensions> {
             const SizedBox(height: 10),
             Padding(
               padding: EdgeInsets.symmetric(horizontal: hPad),
-              child: _buildTypeBar(),
+              child: AnymeXTabBar(
+                selectTabs: [
+                  context.l10n.extensions,
+                  context.l10n.addOns,
+                ],
+                icons: const [
+                  Icons.extension_rounded,
+                  Icons.widgets_rounded,
+                ],
+                selectedIndex: _sectionTab,
+                theme: AnymeXTabBarTheme.expandingCapsule,
+                size: AnymeXTabBarSize.s,
+                onTabSelected: (idx) => setState(() => _sectionTab = idx),
+              ),
             ),
-            const SizedBox(height: 18),
-            _buildBody(hPad),
+            const SizedBox(height: 14),
+            if (_sectionTab == 0) ...[
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: hPad),
+                child: _buildTypeBar(),
+              ),
+              const SizedBox(height: 12),
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: hPad),
+                child: Obx(() {
+                  final settings = Get.find<Settings>();
+                  return AnymeXSectionBuilder(
+                    children: [
+                      AnymeXTile.toggle(
+                        icon: Icons.alternate_email_rounded,
+                        title: context.l10n.showRepoCreatorBadge,
+                        subtitle: context.l10n.showRepoCreatorBadgeDesc,
+                        value: settings.showExtensionRepoBadge.value,
+                        onChanged: settings.saveShowExtensionRepoBadge,
+                      ),
+                    ],
+                  );
+                }),
+              ),
+              const SizedBox(height: 14),
+              _buildBody(hPad),
+            ] else
+              Padding(
+                padding: EdgeInsets.fromLTRB(hPad, 0, hPad, 32),
+                child: const SettingsAddons(embedded: true),
+              ),
           ],
         ),
       ),
@@ -286,116 +360,18 @@ class _SettingsExtensionsState extends State<SettingsExtensions> {
   Widget _buildTypeBar() {
     final colors = context.colors;
     final tabs = _typeTabs;
-    final total = tabs.length;
     final currentIndex = tabs.indexWhere((t) => t.type == _tab);
-    final alignX = -1.0 + (2.0 * currentIndex / (total - 1));
 
-    return LayoutBuilder(builder: (context, constraints) {
-      const minTabWidth = 100.0;
-      final naturalTabWidth = constraints.maxWidth / total;
-      final tabWidth =
-          naturalTabWidth < minTabWidth ? minTabWidth : naturalTabWidth;
-      final totalWidth = tabWidth * total;
-
-      return SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: SizedBox(
-          width: totalWidth,
-          child: Container(
-            height: 52,
-            padding: const EdgeInsets.all(4),
-            decoration: BoxDecoration(
-              color: colors.surfaceContainerHighest.withOpacity(0.35),
-              borderRadius: BorderRadius.circular(18.multiplyRoundness()),
-              border: Border.all(
-                  color: colors.outlineVariant.withOpacity(0.35), width: 1),
-            ),
-            child: Stack(children: [
-              AnimatedAlign(
-                duration: const Duration(milliseconds: 280),
-                curve: Curves.easeOutQuint,
-                alignment: Alignment(alignX, 0),
-                child: FractionallySizedBox(
-                  widthFactor: 1 / total,
-                  heightFactor: 1,
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: colors.primary,
-                      borderRadius:
-                          BorderRadius.circular(14.multiplyRoundness()),
-                      boxShadow: [
-                        BoxShadow(
-                          color: colors.primary.withOpacity(0.35),
-                          blurRadius: 10,
-                          offset: const Offset(0, 3),
-                        )
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              Row(
-                children: tabs.map((t) {
-                  final selected = _tab == t.type;
-                  return Expanded(
-                    child: HighlightDecorator(
-                      title: t.label,
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () {
-                          if (!selected) {
-                            HapticFeedback.lightImpact();
-                            setState(() => _tab = t.type);
-                          }
-                        },
-                        child: AnimatedScale(
-                          scale: selected ? 1.03 : 1.0,
-                          duration: const Duration(milliseconds: 220),
-                          curve: Curves.easeInOut,
-                          child: AnimatedOpacity(
-                            opacity: selected ? 1.0 : 0.7,
-                            duration: const Duration(milliseconds: 200),
-                            child: SizedBox.expand(
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Icon(
-                                    t.icon,
-                                    size: 16,
-                                    color: selected
-                                        ? colors.onPrimary
-                                        : colors.onSurfaceVariant,
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Flexible(
-                                    child: AnymeXText(
-                                      t.label,
-                                      variant: selected
-                                          ? TextVariant.bold
-                                          : TextVariant.regular,
-                                      size: 13,
-                                      color: selected
-                                          ? colors.onPrimary
-                                          : colors.onSurfaceVariant,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  );
-                }).toList(),
-              ),
-            ]),
-          ),
-        ),
-      );
-    });
+    return AnymeXTabBar(
+      selectTabs: tabs.map((t) => t.label).toList(),
+      icons: tabs.map((t) => t.icon).toList(),
+      selectedIndex: currentIndex,
+      activeColor: colors.primary,
+      activeTextColor: colors.onPrimary,
+      inactiveTextColor: colors.onSurfaceVariant,
+      minTabWidth: 100.0,
+      onTabSelected: (index) => setState(() => _tab = tabs[index].type),
+    );
   }
 
   Widget _buildBody(double hPad) {
@@ -440,14 +416,14 @@ class _SettingsExtensionsState extends State<SettingsExtensions> {
             ),
             const SizedBox(height: 16),
             AnymeXText(
-              'No ${tabInfo.label} Managers Available',
+              context.l10n.noManagersAvailable(tabInfo.label),
               variant: TextVariant.bold,
               size: 15,
               color: colors.onSurface,
             ),
             const SizedBox(height: 6),
             AnymeXText(
-              'No extension managers currently support ${tabInfo.label.toLowerCase()} content.',
+              context.l10n.noExtensionManagersCurrentlySupport(tabInfo.label.toLowerCase()),
               variant: TextVariant.regular,
               size: 12.5,
               textAlign: TextAlign.center,
@@ -497,7 +473,7 @@ class _SettingsExtensionsState extends State<SettingsExtensions> {
                             Border.all(color: colors.error.withOpacity(0.25)),
                       ),
                       child: AnymeXText(
-                        'Plugin Required',
+                        context.l10n.pluginRequired,
                         variant: TextVariant.bold,
                         size: 10,
                         color: colors.error,
@@ -600,7 +576,7 @@ class _SettingsExtensionsState extends State<SettingsExtensions> {
                     size: 18, color: colors.error),
                 const SizedBox(width: 8),
                 AnymeXText(
-                  'Runtime Plugin Required',
+                  context.l10n.runtimePluginRequired,
                   variant: TextVariant.bold,
                   size: 13,
                   color: colors.onSurface,
@@ -609,7 +585,7 @@ class _SettingsExtensionsState extends State<SettingsExtensions> {
             ),
             const SizedBox(height: 6),
             AnymeXText(
-              'To use $name repositories and extensions, please download and install the runtime plugin.',
+              context.l10n.toUseRepositoriesAndExtensions(name),
               variant: TextVariant.regular,
               size: 12,
               color: colors.onSurfaceVariant,
@@ -618,8 +594,7 @@ class _SettingsExtensionsState extends State<SettingsExtensions> {
             FilledButton.icon(
               onPressed: () => navigate(() => const SettingsExtensionManager()),
               icon: const Icon(Icons.download_rounded, size: 16),
-              label: const AnymeXText(
-                'Open Plugin Downloader',
+              label: AnymeXText(context.l10n.openPluginDownloader,
                 variant: TextVariant.bold,
                 size: 12,
               ),
@@ -639,6 +614,52 @@ class _SettingsExtensionsState extends State<SettingsExtensions> {
     }
 
     return Obx(() {
+      if (Platform.isAndroid && CrashDetector.isBridgeBlocked.value) {
+        return Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.shield_outlined, size: 18, color: colors.error),
+                  const SizedBox(width: 8),
+                  AnymeXText(
+                    context.l10n.runtimeHostDisabledCrashDetected,
+                    variant: TextVariant.bold,
+                    size: 13,
+                    color: colors.onSurface,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              AnymeXText(
+                context.l10n.runtimeHostCrashDesc,
+                variant: TextVariant.regular,
+                size: 12,
+                color: colors.onSurfaceVariant,
+              ),
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                onPressed: () => CrashDetector.restoreAndRetryRuntimeHost(),
+                icon: const Icon(Icons.refresh_rounded, size: 16),
+                label: AnymeXText(context.l10n.enableAndRetry,
+                    variant: TextVariant.bold, size: 12),
+                style: FilledButton.styleFrom(
+                  backgroundColor: colors.primary,
+                  foregroundColor: colors.onPrimary,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10.multiplyRoundness()),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      }
+
       if (AnymeXRuntimeBridge.controller.error.value.isNotEmpty) {
         return Padding(
           padding: const EdgeInsets.all(16),
@@ -651,7 +672,7 @@ class _SettingsExtensionsState extends State<SettingsExtensions> {
                       size: 18, color: colors.error),
                   const SizedBox(width: 8),
                   AnymeXText(
-                    'Runtime Error',
+                    context.l10n.runtimeError,
                     variant: TextVariant.bold,
                     size: 13,
                     color: colors.onSurface,
@@ -669,7 +690,7 @@ class _SettingsExtensionsState extends State<SettingsExtensions> {
               FilledButton.icon(
                 onPressed: () => AnymeXRuntimeBridge.checkAndInitialize(),
                 icon: const Icon(Icons.refresh_rounded, size: 16),
-                label: const AnymeXText('Retry',
+                label: AnymeXText(context.l10n.actionRetry,
                     variant: TextVariant.bold, size: 12),
                 style: FilledButton.styleFrom(
                   backgroundColor: colors.primary,
@@ -699,7 +720,7 @@ class _SettingsExtensionsState extends State<SettingsExtensions> {
             ),
             const SizedBox(width: 10),
             AnymeXText(
-              'Starting extension runtime...',
+              context.l10n.startingExtensionRuntime,
               variant: TextVariant.regular,
               size: 12.5,
               color: colors.onSurfaceVariant,
@@ -728,7 +749,7 @@ class _SettingsExtensionsState extends State<SettingsExtensions> {
                 ),
                 const SizedBox(width: 8),
                 AnymeXText(
-                  'No repositories added yet',
+                  context.l10n.noRepositoriesAddedYet,
                   variant: TextVariant.regular,
                   size: 12.5,
                   color: colors.onSurfaceVariant,
@@ -781,7 +802,7 @@ class _SettingsExtensionsState extends State<SettingsExtensions> {
                   ),
                   const SizedBox(width: 6),
                   AnymeXText(
-                    'Add Repository to ${manager.name}',
+                    context.l10n.addRepositoryTo(manager.name),
                     variant: TextVariant.bold,
                     size: 12.5,
                     color: colors.primary,
@@ -798,6 +819,8 @@ class _SettingsExtensionsState extends State<SettingsExtensions> {
   Widget _buildRepoCell(Repo repo, bool isDeleting) {
     final colors = context.colors;
     final host = _host(repo.url);
+    final iconUrl =
+        Extension.resolveRepoIconUrl(repo.url, explicitIconUrl: repo.iconUrl);
 
     return AnimatedOpacity(
       opacity: isDeleting ? 0.4 : 1.0,
@@ -813,11 +836,19 @@ class _SettingsExtensionsState extends State<SettingsExtensions> {
                 color: colors.surfaceContainerHighest.withOpacity(0.4),
                 borderRadius: BorderRadius.circular(8.multiplyRoundness()),
               ),
-              child: Icon(
-                Icons.storage_rounded,
-                size: 16,
-                color: colors.onSurfaceVariant,
-              ),
+              clipBehavior: Clip.antiAlias,
+              child: iconUrl != null
+                  ? AnymeXImage(
+                      imageUrl: iconUrl,
+                      width: 32,
+                      height: 32,
+                      radius: 8.multiplyRoundness(),
+                    )
+                  : Icon(
+                      Icons.storage_rounded,
+                      size: 16,
+                      color: colors.onSurfaceVariant,
+                    ),
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -869,7 +900,7 @@ class _SettingsExtensionsState extends State<SettingsExtensions> {
               )
             else
               _iconBtn(Icons.delete_outline_rounded, colors.error, 'Remove',
-                  () => _removeRepo(repo, _tab)),
+                  () => _confirmRemoveRepo(repo, _tab)),
           ],
         ),
       ),
@@ -959,7 +990,7 @@ class _AddRepoDialogState extends State<_AddRepoDialog> {
           _error = e.toString().replaceFirst('Exception: ', '');
           _loading = false;
         });
-        snackBar('Failed to add repo: $_error');
+        snackBar(context.l10n.failedToAddRepo(_error.toString()));
       }
     } finally {
       if (mounted && _error == null) setState(() => _loading = false);
@@ -978,7 +1009,7 @@ class _AddRepoDialogState extends State<_AddRepoDialog> {
 
     return AnymeXDialog(
       title: context.l10n.addRepository,
-      confirmText: _loading ? 'Adding...' : 'Add Repository',
+      confirmText: _loading ? context.l10n.addingEllipsis : context.l10n.addRepository,
       onConfirm: _loading ? () {} : _submit,
       isConfirmEnabled: !_loading,
       forceAction: _loading,
@@ -1012,7 +1043,7 @@ class _AddRepoDialogState extends State<_AddRepoDialog> {
                     ),
                     const SizedBox(height: 2),
                     AnymeXText(
-                      'Enter one or more repository URLs',
+                      context.l10n.enterOneOrMoreRepository,
                       variant: TextVariant.regular,
                       size: 11,
                       color: c.onSurfaceVariant,

@@ -1,5 +1,4 @@
 import 'package:anymex/l10n/l10n_extension.dart';
-import 'package:get/get.dart';
 import 'dart:io';
 
 import 'package:anymex/utils/extensions.dart';
@@ -57,7 +56,7 @@ class _GitHubRepoDialogState extends State<GitHubRepoDialog> {
 
   String? _validateUrl(String text) {
     if (text.trim().isEmpty) {
-      return 'Please enter at least one GitHub repository URL';
+      return context.l10n.enterAtLeastOneGithubRepoUrl;
     }
     return null;
   }
@@ -93,7 +92,7 @@ class _GitHubRepoDialogState extends State<GitHubRepoDialog> {
         }
       } catch (e) {
         setState(() {
-          _errorMessage = 'Failed to add repositories: $e';
+          _errorMessage = context.l10n.failedToAddRepositories(e.toString());
           _isLoading = false;
         });
       }
@@ -156,7 +155,7 @@ class _GitHubRepoDialogState extends State<GitHubRepoDialog> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         AnymeXText(
-                          'Add ${widget.type.name.toUpperCase()} Repository',
+                          context.l10n.addTypeRepository(widget.type.name.toUpperCase()),
                           style: theme.textTheme.titleMedium?.copyWith(
                             fontWeight: FontWeight.w600,
                             color: colorScheme.onSurface,
