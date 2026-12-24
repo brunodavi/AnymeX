@@ -913,6 +913,7 @@ class _MediaDetailsPageState extends State<MediaDetailsPage>
             getDetailsFromSource: (m) =>
                 controller.fetchSourceDetailsFromMedia(m),
             tag: widget.tag,
+            refreshEpisodes: controller.refreshEpisodesFromSource,
           ),
           const SliverToBoxAdapter(child: SizedBox(height: 250)),
         ],
@@ -1240,6 +1241,7 @@ class _MediaDetailsPageState extends State<MediaDetailsPage>
             episode: ep,
             episodeList: controller.episodeList,
             anilistData: controller.media.value,
+            refreshEpisodes: controller.refreshEpisodesFromSource,
           );
           controller.refreshProgress();
         };

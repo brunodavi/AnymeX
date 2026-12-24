@@ -6,6 +6,7 @@ import 'package:anymex/database/data_keys/keys.dart';
 import 'package:anymex/database/isar_models/episode.dart';
 import 'package:anymex/database/isar_models/video.dart' as model;
 import 'package:anymex/models/Media/media.dart' as anymex;
+import 'package:anymex/models/Episode/episode_source_context.dart';
 import 'package:anymex/screens/anime/watch/controller/player_controller.dart';
 import 'package:anymex/screens/anime/watch/controls/themes/setup/themed_controls.dart';
 import 'package:anymex/screens/anime/watch/controls/widgets/double_tap_seek.dart';
@@ -64,6 +65,7 @@ class WatchScreen extends StatefulWidget {
   final anymex.Media anilistData;
   final List<model.Video> episodeTracks;
   final bool shouldTrack;
+  final EpisodeRefreshCallback? refreshEpisodes;
   const WatchScreen({
     super.key,
     required this.episodeSrc,
@@ -72,6 +74,7 @@ class WatchScreen extends StatefulWidget {
     required this.anilistData,
     required this.episodeTracks,
     this.shouldTrack = true,
+    this.refreshEpisodes,
   });
 
   @override
@@ -91,7 +94,8 @@ class _WatchScreenState extends State<WatchScreen> {
         widget.episodeList,
         widget.anilistData,
         widget.episodeTracks,
-        shouldTrack: widget.shouldTrack));
+        shouldTrack: widget.shouldTrack,
+        refreshEpisodes: widget.refreshEpisodes));
     _initWatchiumSync();
     final settings = Get.find<Settings>();
     if (settings.usePosterColor &&

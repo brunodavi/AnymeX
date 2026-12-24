@@ -11,6 +11,7 @@ import 'package:anymex/database/data_keys/keys.dart';
 import 'package:anymex/database/isar_models/episode.dart';
 import 'package:anymex/database/isar_models/video.dart' as hive;
 import 'package:anymex/models/Media/media.dart';
+import 'package:anymex/models/Episode/episode_source_context.dart';
 import 'package:anymex/screens/anime/watch/watch_view.dart';
 import 'package:anymex/screens/anime/widgets/episode/episode_style_registry.dart';
 import 'package:anymex/screens/anime/widgets/episode_range.dart';
@@ -55,12 +56,14 @@ class EpisodeListBuilder extends StatefulWidget {
     required this.anilistData,
     this.isSliverMode = false,
     this.onSettingsTap,
+    this.refreshEpisodes,
   });
 
   final List<Episode> episodeList;
   final Media? anilistData;
   final bool isSliverMode;
   final VoidCallback? onSettingsTap;
+  final EpisodeRefreshCallback? refreshEpisodes;
 
   static Future<void> showServerSheet(
     BuildContext context, {
@@ -68,6 +71,7 @@ class EpisodeListBuilder extends StatefulWidget {
     required List<Episode> episodeList,
     required Media anilistData,
     bool bypassDialog = false,
+    EpisodeRefreshCallback? refreshEpisodes,
   }) async {
     await AnymeXSheet.custom(
       ServerSheetContent(
@@ -75,6 +79,7 @@ class EpisodeListBuilder extends StatefulWidget {
         episodeList: episodeList,
         anilistData: anilistData,
         bypassDialog: bypassDialog,
+        refreshEpisodes: refreshEpisodes,
       ),
       context,
       showDragHandle: true,
@@ -459,6 +464,7 @@ class _EpisodeListBuilderState extends State<EpisodeListBuilder>
       episodeList: widget.episodeList,
       anilistData: mediaData,
       bypassDialog: bypassDialog,
+      refreshEpisodes: widget.refreshEpisodes,
     );
     _initUserProgress();
     if (mounted) setState(() {});
@@ -1697,6 +1703,7 @@ class ServerSheetContent extends StatefulWidget {
   final List<Episode> episodeList;
   final Media anilistData;
   final bool bypassDialog;
+  final EpisodeRefreshCallback? refreshEpisodes;
 
   const ServerSheetContent({
     super.key,
@@ -1704,6 +1711,7 @@ class ServerSheetContent extends StatefulWidget {
     required this.episodeList,
     required this.anilistData,
     this.bypassDialog = false,
+    this.refreshEpisodes,
   });
 
   @override
@@ -1870,6 +1878,7 @@ class _ServerSheetContentState extends State<ServerSheetContent> {
             anilistData: mediaData,
             currentEpisode: widget.episode,
             episodeTracks: streamList,
+            refreshEpisodes: widget.refreshEpisodes,
             shouldTrack: false,
           ));
       return;
@@ -1884,6 +1893,7 @@ class _ServerSheetContentState extends State<ServerSheetContent> {
             anilistData: mediaData,
             currentEpisode: widget.episode,
             episodeTracks: streamList,
+            refreshEpisodes: widget.refreshEpisodes,
             shouldTrack: savedTracking,
           ));
       return;
@@ -1896,6 +1906,7 @@ class _ServerSheetContentState extends State<ServerSheetContent> {
             anilistData: mediaData,
             currentEpisode: widget.episode,
             episodeTracks: streamList,
+            refreshEpisodes: widget.refreshEpisodes,
           ));
       return;
     }
@@ -1918,6 +1929,7 @@ class _ServerSheetContentState extends State<ServerSheetContent> {
             anilistData: mediaData,
             currentEpisode: widget.episode,
             episodeTracks: streamList,
+            refreshEpisodes: widget.refreshEpisodes,
             shouldTrack: shouldTrack!,
           ));
     }

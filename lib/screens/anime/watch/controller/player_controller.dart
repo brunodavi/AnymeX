@@ -20,6 +20,8 @@ import 'package:anymex/controllers/track/track_binding_controller.dart';
 import 'package:anymex/controllers/sync/gist_sync_controller.dart';
 import 'package:anymex/database/data_keys/keys.dart';
 import 'package:anymex/database/isar_models/episode.dart';
+import 'package:anymex/models/Episode/episode_source_context.dart';
+import 'package:anymex/utils/episode_playback_matcher.dart';
 import 'package:anymex/database/isar_models/video.dart' as model;
 import 'package:anymex/models/Media/media.dart' as anymex;
 import 'package:anymex/models/player/player_adaptor.dart';
@@ -97,6 +99,41 @@ extension PlayerControllerExtensions on PlayerController {
       episodeList.indexWhere((e) => e.isSameEpisode(currentEpisode.value));
 }
 
+class _NextEpisodeCycle {
+  final EpisodeOriginSnapshot origin;
+  final model.Video? preferredTrack;
+  final bool fromCompletion;
+  final Set<String> attemptedKeys = {};
+  final Set<String> attemptedLinks = {};
+  bool refreshUsed = false;
+  bool finished = false;
+  bool hadTarget = false;
+
+  _NextEpisodeCycle({
+    required this.origin,
+    required this.preferredTrack,
+    required this.fromCompletion,
+  });
+}
+
+class _PendingOpenAttempt {
+  final int generation;
+  final Episode target;
+  final _NextEpisodeCycle? cycle;
+  final bool fromRefresh;
+  final Completer<bool> completion = Completer<bool>();
+  bool openCompleted = false;
+  bool settled = false;
+  Timer? timeout;
+
+  _PendingOpenAttempt({
+    required this.generation,
+    required this.target,
+    this.cycle,
+    this.fromRefresh = false,
+  });
+}
+
 class PlayerController extends GetxController with WidgetsBindingObserver {
   static final _htmlRx = RegExp(r'<[^>]*>');
   static final _assRx = RegExp(r'\{[^}]*\}');
@@ -116,6 +153,7 @@ class PlayerController extends GetxController with WidgetsBindingObserver {
   final String? offlineVideoPath;
   final bool shouldTrack;
   final bool isPreview;
+  final EpisodeRefreshCallback? refreshEpisodes;
 
   PlayerController(model.Video video, Episode episode, this.episodeList,
       this.anilistData, List<model.Video> episodes,
@@ -124,7 +162,8 @@ class PlayerController extends GetxController with WidgetsBindingObserver {
       this.itemName,
       this.offlineVideoPath,
       this.shouldTrack = false,
-      this.isPreview = false}) {
+      this.isPreview = false,
+      this.refreshEpisodes}) {
     selectedVideo.value = video;
     currentEpisode.value = episode;
     episodeTracks.value = episodes;
@@ -427,9 +466,14 @@ class PlayerController extends GetxController with WidgetsBindingObserver {
   final RxInt playerReloadVersion = 0.obs;
   bool _persistentListenersInitialized = false;
   final RxBool _isReloadingPlayer = false.obs;
-  bool _autoNextInProgress = false;
-  Episode? _fallbackTarget;
+  int _playbackGeneration = 0;
+  int? _pendingGeneration;
+  int? _confirmedGeneration;
+  int? _completionHandledGeneration;
+  _PendingOpenAttempt? _pendingOpenAttempt;
+  _NextEpisodeCycle? _activeNextCycle;
   bool _activeUseLibass = false;
+  static const Duration _attemptConfirmationTimeout = Duration(seconds: 35);
 
   @override
   void onInit() {
@@ -625,14 +669,10 @@ class PlayerController extends GetxController with WidgetsBindingObserver {
           pause();
         },
         onSkipToNext: () {
-          if (hasNextEpisode) {
-            changeEpisode(nextEpisode!);
-          }
+          unawaited(navigator(true));
         },
         onSkipToPrevious: () {
-          if (hasPreviousEpisode) {
-            changeEpisode(previousEpisode!);
-          }
+          unawaited(navigator(false));
         },
         onSeekTo: (pos) {
           seekTo(pos);
@@ -1366,12 +1406,17 @@ class PlayerController extends GetxController with WidgetsBindingObserver {
     _playerSubscriptions.add(_basePlayer.positionStream
         .throttleTime(const Duration(seconds: 1))
         .listen((pos) {
-      // Playback actually started: no need for the episode-list fallback.
-      if (_fallbackTarget != null &&
-          pos.inMilliseconds > 250 &&
-          _fallbackTarget!.isSameEpisode(currentEpisode.value)) {
-        Logger.i('Playback confirmed for #${_fallbackTarget!.number}');
-        _fallbackTarget = null;
+      // Confirm playback only for the current generation, and only after
+      // the player accepted the open request for that generation.
+      if (pos.inMilliseconds > 250 && !isOffline.value) {
+        final pending = _pendingOpenAttempt;
+        if (pending != null &&
+            pending.openCompleted &&
+            !pending.settled &&
+            pending.generation == _playbackGeneration &&
+            pending.generation == _pendingGeneration) {
+          _confirmAttempt(pending, source: 'position');
+        }
       }
       if (_isReloadingPlayer.value) return;
       if (isSeeking.value) return;
@@ -1515,22 +1560,17 @@ class PlayerController extends GetxController with WidgetsBindingObserver {
           !errorStr.contains('.glsl') &&
           !errorStr.contains('Cannot open file');
 
-      // media_kit reports stream failures asynchronously (open() itself does
-      // not throw). This is what really tells us the next episode didn't
-      // start, so arm the fallback here as well.
-      final target = _fallbackTarget;
-      if (isOpenFailure && target != null && !isOffline.value) {
-        _fallbackTarget = null;
-        Logger.w(
-            'Playback failed for #${target.number} - forcing episode-list fallback');
-        Timer(const Duration(milliseconds: 200), () {
-          if (_fallbackTarget == null) {
-            unawaited(_forceAutoNextEpisode(
-              targetOverride: target,
-              trackProgress: false,
-            ));
-          }
-        });
+      // media_kit reports stream failures asynchronously, so only the
+      // pending attempt of the current generation can be failed by this.
+      if (isOpenFailure && !isOffline.value) {
+        final pending = _pendingOpenAttempt;
+        if (pending != null &&
+            pending.openCompleted &&
+            !pending.settled &&
+            pending.generation == _playbackGeneration &&
+            pending.generation == _pendingGeneration) {
+          _failAttempt(pending, stage: 'stream_error');
+        }
       }
 
       if (_isReloadingPlayer.value) return;
@@ -1621,13 +1661,23 @@ class PlayerController extends GetxController with WidgetsBindingObserver {
     _playerSubscriptions.add(_basePlayer.completedStream.listen((e) {
       if (_isReloadingPlayer.value) return;
       if (e && !isOffline.value) {
-        if (hasNextEpisode) {
-          // navigator()/changeEpisode() swallow errors internally, so a
-          // .catchError here would never run. Call the fallback directly.
-          unawaited(_forceAutoNextEpisode());
-        } else {
-          Get.back();
+        if (_activeNextCycle != null && !_activeNextCycle!.finished) {
+          Logger.w(
+            'Episode completion ignored: next cycle already active '
+            '(origin=#${_activeNextCycle!.origin.normalizedNumber}, stage=completion)',
+          );
+          return;
         }
+        final generation = _confirmedGeneration ?? _playbackGeneration;
+        if (_completionHandledGeneration == generation) {
+          Logger.w(
+            'Episode completion ignored: already handled '
+            '(generation=$generation, stage=completion)',
+          );
+          return;
+        }
+        _completionHandledGeneration = generation;
+        unawaited(_startNextEpisodeCycle(fromCompletion: true));
       }
     }));
   }
@@ -1843,7 +1893,9 @@ class PlayerController extends GetxController with WidgetsBindingObserver {
   }
 
   Future<bool> fetchEpisode(Episode episode,
-      {Duration? savedPosition, model.Video? preferredTrack}) async {
+      {Duration? savedPosition,
+      model.Video? preferredTrack,
+      _PendingOpenAttempt? attempt}) async {
     if (isOffline.value) {
       final videoPath = episode.link;
       if (videoPath == null || videoPath.isEmpty) return false;
@@ -1854,16 +1906,7 @@ class PlayerController extends GetxController with WidgetsBindingObserver {
             .set(oldPath, currentPosition.value.inMilliseconds);
       }
       resetListeners();
-      isEpisodePaneOpened.value = false;
-      isSourcePaneOpened.value = false;
-      isTracksPaneOpened.value = false;
-      isAudioPaneOpened.value = false;
-      isSyncSubsPaneOpened.value = false;
-      isSpeedPaneOpened.value = false;
-      isWatchTogetherPaneOpened.value = false;
-      isTorrentFilesPaneOpened.value = false;
-      isSettingsPaneOpened.value = false;
-      isCastPaneOpened.value = false;
+      closePanes();
       currentEpisode.value = episode;
       _hasTrackedCompletedOnline = false;
       final stamp = DynamicKeys.offlineVideoProgress.get<int?>(videoPath, null);
@@ -1887,23 +1930,53 @@ class PlayerController extends GetxController with WidgetsBindingObserver {
 
       _loadLocalSubtitles();
       applySavedProfile();
+      if (attempt != null) {
+        _markAttemptOpenCompleted(attempt);
+        _confirmAttempt(attempt, source: 'offline_open');
+      }
       return true;
     }
 
-    var loaded = false;
+    final source = sourceController.activeSource.value;
+    if (source == null) {
+      Logger.w(
+        'Episode load failed: no active source '
+        '(target=#${episode.number}, stage=resolve_source)',
+      );
+      snackBar('No source selected. Please select a source extension.');
+      return false;
+    }
+
     try {
       PlayerBottomSheets.showLoader();
 
-      final data = await sourceController.activeSource.value!.methods
-          .getVideoList(d.DEpisode(
+      final data = await source.methods.getVideoList(d.DEpisode(
         episodeNumber: episode.number.toString(),
         url: episode.link,
         sortMap: episode.sortMap.isEmpty ? null : episode.sortMap,
       ));
 
       if (data.isEmpty) {
-        PlayerBottomSheets.hideLoader();
+        Logger.w(
+          'Episode load failed: source returned no streams '
+          '(target=#${episode.number}, stage=empty_video_list)',
+        );
         snackBar('No servers found for this episode.');
+        isEpisodePaneOpened.value = true;
+        return false;
+      }
+
+      final usableTracks = data
+          .map((e) => model.Video.fromVideo(e))
+          .where((video) => (video.url ?? '').trim().isNotEmpty)
+          .toList();
+      if (usableTracks.isEmpty) {
+        Logger.w(
+          'Episode load failed: no playable stream URL '
+          '(target=#${episode.number}, received=${data.length}, '
+          'stage=video_list_filter)',
+        );
+        snackBar('No playable servers found for this episode.');
         isEpisodePaneOpened.value = true;
         return false;
       }
@@ -1919,9 +1992,10 @@ class PlayerController extends GetxController with WidgetsBindingObserver {
       _hasAutoSelectedPreferredAudio = false;
       selectedSubsTrack.value = null;
 
-      episodeTracks.value = data.map((e) => model.Video.fromVideo(e)).toList();
+      episodeTracks.value = usableTracks;
 
-      // Same-server selection used when the user taps an episode in the list.
+      // Same-server selection used when the user taps an episode in the list
+      // or when the next-episode cycle reuses the previous server preference.
       final previousTrack = preferredTrack ?? selectedVideo.value;
       final matched = _findBestMatchingTrack(episodeTracks, previousTrack);
 
@@ -1947,9 +2021,25 @@ class PlayerController extends GetxController with WidgetsBindingObserver {
         }
       }
 
-      await _switchMedia(matched.url ?? "", matched.headers,
-          startPosition: startPosition);
-      loaded = true;
+      final opened = await _switchMedia(
+        matched.url ?? "",
+        matched.headers,
+        startPosition: startPosition,
+      );
+      if (!opened) {
+        Logger.w(
+          'Episode load failed: media open rejected '
+          '(target=#${episode.number}, stage=switch_media)',
+        );
+        return false;
+      }
+      if (attempt != null) {
+        _markAttemptOpenCompleted(attempt);
+        if (PlayerKeys.useExternalPlayer.get<bool>(false)) {
+          _confirmAttempt(attempt, source: 'external_player');
+        }
+      }
+      return true;
     } catch (e, stack) {
       Logger.e(
         'Failed to load episode ${episode.number}: $e',
@@ -1957,12 +2047,12 @@ class PlayerController extends GetxController with WidgetsBindingObserver {
         stackTrace: stack,
       );
       snackBar('Failed to load episode. Check your connection.');
+      return false;
     } finally {
       PlayerBottomSheets.hideLoader();
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
       updateNavigatorState();
     }
-    return loaded;
   }
 
   model.Video _findBestMatchingTrack(
@@ -2309,53 +2399,68 @@ class PlayerController extends GetxController with WidgetsBindingObserver {
     });
   }
 
-  Future<void> _switchMedia(String url, Map<String, String>? headers,
+  Future<bool> _switchMedia(String url, Map<String, String>? headers,
       {Duration? startPosition}) async {
+    var targetUrl = url.trim();
+    if (targetUrl.isEmpty) {
+      Logger.w('Media open rejected: empty stream URL (stage=validate_url)');
+      return false;
+    }
     if (PlayerKeys.useExternalPlayer.get<bool>(false)) {
       await launchExternalPlayer();
-      return;
+      return true;
     }
 
-    if (_basePlayer is MediaKitPlayer) {
-      await _basePlayer.open("");
-    }
+    try {
+      if (_basePlayer is MediaKitPlayer) {
+        await _basePlayer.open("");
+      }
 
-    if (isTorrentUrl(url)) {
-      _isTorrentBuffering = true;
-      isBuffering.value = true;
-      try {
-        Logger.i(
-            'Torrent URL detected (switch), resolving stream via TorrServer...');
-        final episodeNum = currentEpisode.value.number;
-        final streamUrl = await TorrentService.instance.startStream(
-          url: url,
-          title: anilistData.title,
-          episode: episodeNum.toString(),
-        );
-        url = streamUrl;
-        isTorrentStream.value = true;
-        currentTorrentInfo.value = TorrentService.instance.activeTorrent;
-        currentTorrentFile.value = TorrentService.instance.activeFile;
-        Logger.i('Torrent stream resolved: $url');
-      } catch (e) {
-        _isTorrentBuffering = false;
-        isBuffering.value = false;
+      if (isTorrentUrl(targetUrl)) {
+        _isTorrentBuffering = true;
+        isBuffering.value = true;
+        try {
+          Logger.i(
+              'Torrent URL detected (switch), resolving stream via TorrServer...');
+          final episodeNum = currentEpisode.value.number;
+          final streamUrl = await TorrentService.instance.startStream(
+            url: targetUrl,
+            title: anilistData.title,
+            episode: episodeNum.toString(),
+          );
+          targetUrl = streamUrl;
+          isTorrentStream.value = true;
+          currentTorrentInfo.value = TorrentService.instance.activeTorrent;
+          currentTorrentFile.value = TorrentService.instance.activeFile;
+          Logger.i('Torrent stream resolved: $targetUrl');
+        } catch (e) {
+          _isTorrentBuffering = false;
+          isBuffering.value = false;
+          isTorrentStream.value = false;
+          currentTorrentInfo.value = null;
+          currentTorrentFile.value = null;
+          Logger.e('Failed to resolve torrent stream: $e');
+          snackBar('Failed to start torrent stream: $e');
+          return false;
+        }
+      } else {
         isTorrentStream.value = false;
         currentTorrentInfo.value = null;
         currentTorrentFile.value = null;
-        Logger.e('Failed to resolve torrent stream: $e');
-        snackBar('Failed to start torrent stream: $e');
-        return;
       }
-    } else {
-      isTorrentStream.value = false;
-      currentTorrentInfo.value = null;
-      currentTorrentFile.value = null;
-    }
 
-    await _basePlayer.open(url, headers: headers, startPosition: startPosition);
-    await _basePlayer.setRate(_sessionSpeed);
-    _autoSelectAudioTrack();
+      await _basePlayer.open(targetUrl,
+          headers: headers, startPosition: startPosition);
+      await _basePlayer.setRate(_sessionSpeed);
+      _autoSelectAudioTrack();
+      return true;
+    } catch (e) {
+      _isTorrentBuffering = false;
+      isBuffering.value = false;
+      Logger.e('Failed to open media stream: $e');
+      snackBar('Failed to open stream. Please try other server');
+      return false;
+    }
   }
 
   Future<void> switchTorrentFile(TorrentFileStat file) async {
@@ -3207,159 +3312,439 @@ class PlayerController extends GetxController with WidgetsBindingObserver {
     return isLabelMatch;
   }
 
-  /// Resolves the next item from the same [episodeList] the episode selector
-  /// renders. If the current episode can't be matched, try by number before
-  /// giving up so a stale episode instance can't block auto-next.
-  Episode? _nextEpisodeFromList() {
-    if (episodeList.isEmpty) return null;
-    var index =
-        episodeList.indexWhere((e) => e.isSameEpisode(currentEpisode.value));
-    if (index == -1) {
-      final currentNumber = currentEpisode.value.number.trim();
-      index = episodeList.indexWhere((e) => e.number.trim() == currentNumber);
-    }
-    if (index == -1 || index + 1 >= episodeList.length) {
-      Logger.w(
-          'Next episode not found in episodeList (current=${currentEpisode.value.number})');
-      return null;
-    }
-    return episodeList[index + 1];
+  String _attemptIdentity(Episode episode) {
+    final normalizedNumber = EpisodePlaybackMatcher.normalizeNumber(episode);
+    final normalizedLink =
+        EpisodePlaybackMatcher.normalizeLink(episode.link) ?? '';
+    final season = EpisodePlaybackMatcher.extractSeason(
+          EpisodePlaybackMatcher.normalizeSortMap(episode.sortMap),
+        ) ??
+        '';
+    return '$normalizedNumber|$season|$normalizedLink';
   }
 
-  /// Simulates tapping an episode in the list: resolves the item from
-  /// [episodeList] and runs the exact same [changeEpisode] path, explicitly
-  /// carrying the server that was selected before the switch.
-  Future<bool> _playEpisodeFromList(
+  bool _wasAttempted(_NextEpisodeCycle cycle, Episode target) {
+    if (cycle.attemptedKeys.contains(_attemptIdentity(target))) return true;
+    final link = EpisodePlaybackMatcher.normalizeLink(target.link);
+    return link != null && cycle.attemptedLinks.contains(link);
+  }
+
+  void _markAttempted(_NextEpisodeCycle cycle, Episode target) {
+    cycle.attemptedKeys.add(_attemptIdentity(target));
+    final link = EpisodePlaybackMatcher.normalizeLink(target.link);
+    if (link != null) {
+      cycle.attemptedLinks.add(link);
+    }
+  }
+
+  _PendingOpenAttempt _beginOpenAttempt(
+    Episode target, {
+    _NextEpisodeCycle? cycle,
+    bool fromRefresh = false,
+  }) {
+    final previous = _pendingOpenAttempt;
+    if (previous != null) {
+      _failAttempt(previous, stage: 'superseded');
+    }
+    final attempt = _PendingOpenAttempt(
+      generation: ++_playbackGeneration,
+      target: target,
+      cycle: cycle,
+      fromRefresh: fromRefresh,
+    );
+    _pendingOpenAttempt = attempt;
+    _pendingGeneration = attempt.generation;
+    _confirmedGeneration = null;
+    Logger.i(
+      'Playback open started => #${target.number} '
+      '(gen=${attempt.generation}, fromRefresh=$fromRefresh, '
+      'listSize=${episodeList.length}, stage=open_start)',
+    );
+    return attempt;
+  }
+
+  void _markAttemptOpenCompleted(_PendingOpenAttempt attempt) {
+    if (!identical(_pendingOpenAttempt, attempt) ||
+        attempt.settled ||
+        attempt.generation != _pendingGeneration) {
+      return;
+    }
+    attempt.openCompleted = true;
+    attempt.timeout?.cancel();
+    attempt.timeout = Timer(_attemptConfirmationTimeout, () {
+      _failAttempt(attempt, stage: 'confirmation_timeout');
+    });
+  }
+
+  void _confirmAttempt(
+    _PendingOpenAttempt attempt, {
+    required String source,
+  }) {
+    if (!identical(_pendingOpenAttempt, attempt) ||
+        attempt.settled ||
+        !attempt.openCompleted ||
+        attempt.generation != _playbackGeneration ||
+        attempt.generation != _pendingGeneration) {
+      return;
+    }
+    attempt.settled = true;
+    attempt.timeout?.cancel();
+    _pendingOpenAttempt = null;
+    _pendingGeneration = null;
+    _confirmedGeneration = attempt.generation;
+    if (!attempt.completion.isCompleted) attempt.completion.complete(true);
+    Logger.i(
+      'Playback confirmed => #${attempt.target.number} '
+      '(gen=${attempt.generation}, source=$source, '
+      'fromRefresh=${attempt.fromRefresh}, stage=confirmed)',
+    );
+  }
+
+  void _failAttempt(
+    _PendingOpenAttempt attempt, {
+    required String stage,
+  }) {
+    if (!identical(_pendingOpenAttempt, attempt) ||
+        attempt.settled ||
+        attempt.generation != _pendingGeneration) {
+      return;
+    }
+    attempt.settled = true;
+    attempt.timeout?.cancel();
+    _pendingOpenAttempt = null;
+    _pendingGeneration = null;
+    _isTorrentBuffering = false;
+    isBuffering.value = false;
+    if (!attempt.completion.isCompleted) attempt.completion.complete(false);
+    Logger.w(
+      'Playback attempt failed => #${attempt.target.number} '
+      '(gen=${attempt.generation}, fromRefresh=${attempt.fromRefresh}, '
+      'listSize=${episodeList.length}, stage=$stage)',
+    );
+  }
+
+  Future<bool> _attemptEpisodeOpen(
     Episode episode, {
     model.Video? preferredTrack,
-    bool trackProgress = true,
-    bool armFallback = true,
+    _NextEpisodeCycle? cycle,
+    bool fromRefresh = false,
   }) async {
-    final listEpisode =
-        episodeList.firstWhereOrNull((e) => e.isSameEpisode(episode)) ?? episode;
-    final trackToKeep = preferredTrack ?? selectedVideo.value;
-    if (armFallback) {
-      _fallbackTarget = listEpisode;
-    }
+    final attempt = _beginOpenAttempt(
+      episode,
+      cycle: cycle,
+      fromRefresh: fromRefresh,
+    );
     final wasReloading = _isReloadingPlayer.value;
-    if (!wasReloading) _isReloadingPlayer.value = true;
+    _isReloadingPlayer.value = true;
+    var opened = false;
     try {
-      Logger.i(
-        'Episode-list tap => #${listEpisode.number} '
-        "[server: ${trackToKeep?.quality ?? 'none'}]",
+      opened = await fetchEpisode(
+        episode,
+        preferredTrack: preferredTrack,
+        attempt: attempt,
       );
-      return await changeEpisode(
-        listEpisode,
-        preferredTrack: trackToKeep,
-        trackProgress: trackProgress,
+    } catch (e, stack) {
+      Logger.e(
+        'Episode open threw for #${episode.number}: $e',
+        error: e,
+        stackTrace: stack,
+      );
+      opened = false;
+    } finally {
+      _isReloadingPlayer.value = wasReloading;
+    }
+    if (!opened) {
+      _failAttempt(attempt, stage: 'fetch_episode');
+      return false;
+    }
+    if (!attempt.settled && !attempt.openCompleted) {
+      _failAttempt(attempt, stage: 'open_not_completed');
+      return false;
+    }
+    return await attempt.completion.future;
+  }
+
+  void _cancelActiveCycle(String reason) {
+    final cycle = _activeNextCycle;
+    if (cycle != null && !cycle.finished) {
+      cycle.finished = true;
+      _activeNextCycle = null;
+      Logger.i(
+        'Next cycle cancelled '
+        '(origin=#${cycle.origin.normalizedNumber}, '
+        'reason=$reason, stage=cancel)',
+      );
+    }
+    final pending = _pendingOpenAttempt;
+    if (pending != null) {
+      _failAttempt(pending, stage: reason);
+    }
+  }
+
+  Future<void> _trackProgressBeforeSwitch({_NextEpisodeCycle? cycle}) async {
+    await _trackLocally();
+    if (isOffline.value) return;
+    final completed =
+        _shouldMarkAsCompleted || (cycle?.fromCompletion ?? false);
+    if (completed) {
+      if (_hasTrackedCompletedOnline) return;
+      _hasTrackedCompletedOnline = true;
+      unawaited(_trackOnline(true));
+    } else {
+      unawaited(_trackOnline(false));
+    }
+  }
+
+  Future<bool> _executeNextEpisodeCycle(_NextEpisodeCycle cycle) async {
+    final skipFiller = playerSettings.autoSkipFiller;
+    final initialOriginIndex =
+        EpisodePlaybackMatcher.findIndex(episodeList, cycle.origin);
+    Episode? target;
+    if (initialOriginIndex != null) {
+      target = EpisodePlaybackMatcher.nextInLane(
+        episodeList,
+        initialOriginIndex,
+        cycle.origin,
+        skipFiller: skipFiller,
+      );
+    }
+
+    if (target != null) {
+      if (!_wasAttempted(cycle, target)) {
+        cycle.hadTarget = true;
+        final loaded = await _attemptCycleTarget(
+          cycle,
+          target,
+          fromRefresh: false,
+        );
+        if (loaded) return true;
+      }
+      if (!identical(_activeNextCycle, cycle)) return false;
+    } else {
+      Logger.i(
+        'Next episode missing from current list '
+        '(origin=#${cycle.origin.normalizedNumber}, '
+        'originIndex=${cycle.origin.index}, listSize=${episodeList.length}, '
+        'stage=list_lookup)',
+      );
+    }
+
+    if (cycle.refreshUsed) return false;
+    final refresh = refreshEpisodes;
+    if (refresh == null) {
+      Logger.w(
+        'Next episode unavailable and no refresh callback '
+        '(origin=#${cycle.origin.normalizedNumber}, '
+        'stage=refresh_unavailable)',
+      );
+      return false;
+    }
+
+    cycle.refreshUsed = true;
+    Logger.i(
+      'Refreshing episodes from source once '
+      '(origin=#${cycle.origin.normalizedNumber}, '
+      'listSize=${episodeList.length}, stage=refresh_start)',
+    );
+    EpisodeRefreshResult result;
+    try {
+      result = await refresh();
+    } catch (e) {
+      Logger.w(
+        'Episode refresh callback threw '
+        '(origin=#${cycle.origin.normalizedNumber}, '
+        'error=${e.runtimeType}, stage=refresh_error)',
+      );
+      return false;
+    }
+    if (!identical(_activeNextCycle, cycle)) return false;
+    Logger.i(
+      'Episode refresh finished '
+      '(origin=#${cycle.origin.normalizedNumber}, '
+      'status=${result.status.name}, count=${result.episodes.length}, '
+      'sourceId=${result.sourceId}, stage=refresh_done)',
+    );
+    if (!result.isSuccess) return false;
+
+    final refreshedOriginIndex =
+        EpisodePlaybackMatcher.findIndex(episodeList, cycle.origin);
+    if (refreshedOriginIndex == null) {
+      Logger.w(
+        'Origin episode missing after refresh '
+        '(origin=#${cycle.origin.normalizedNumber}, '
+        'listSize=${episodeList.length}, stage=refresh_origin)',
+      );
+      return false;
+    }
+    if (refreshedOriginIndex != cycle.origin.index) {
+      Logger.i(
+        'Origin remapped after refresh '
+        '(origin=#${cycle.origin.normalizedNumber}, '
+        'oldIndex=${cycle.origin.index}, newIndex=$refreshedOriginIndex, '
+        'stage=refresh_origin)',
+      );
+    }
+
+    final refreshedTarget = EpisodePlaybackMatcher.nextInLane(
+      episodeList,
+      refreshedOriginIndex,
+      cycle.origin,
+      skipFiller: skipFiller,
+    );
+    if (refreshedTarget == null) {
+      Logger.w(
+        'No next episode after refresh '
+        '(origin=#${cycle.origin.normalizedNumber}, '
+        'originIndex=$refreshedOriginIndex, listSize=${episodeList.length}, '
+        'stage=refresh_lookup)',
+      );
+      return false;
+    }
+    if (_wasAttempted(cycle, refreshedTarget)) {
+      Logger.w(
+        'Refreshed target was already attempted - not retrying '
+        '(origin=#${cycle.origin.normalizedNumber}, '
+        'target=#${refreshedTarget.number}, stage=refresh_repeat)',
+      );
+      return false;
+    }
+
+    cycle.hadTarget = true;
+    final refreshedTargetIndex =
+        episodeList.indexWhere((e) => identical(e, refreshedTarget));
+    Logger.i(
+      'Next target after refresh => #${refreshedTarget.number} '
+      '(origin=#${cycle.origin.normalizedNumber}, '
+      'targetIndex=$refreshedTargetIndex, listSize=${episodeList.length}, '
+      'stage=refresh_target)',
+    );
+    return await _attemptCycleTarget(
+      cycle,
+      refreshedTarget,
+      fromRefresh: true,
+    );
+  }
+
+  Future<bool> _attemptCycleTarget(
+    _NextEpisodeCycle cycle,
+    Episode target, {
+    required bool fromRefresh,
+  }) async {
+    _markAttempted(cycle, target);
+    final targetIndex = episodeList.indexWhere(
+      (e) => identical(e, target) || e.isSameEpisode(target),
+    );
+    Logger.i(
+      'Next cycle attempting episode => #${target.number} '
+      '(origin=#${cycle.origin.normalizedNumber}, '
+      'originIndex=${cycle.origin.index}, targetIndex=$targetIndex, '
+      'listSize=${episodeList.length}, fromRefresh=$fromRefresh, '
+      'hasLink=${EpisodePlaybackMatcher.normalizeLink(target.link) != null}, '
+      'stage=attempt_start)',
+    );
+    final loaded = await _attemptEpisodeOpen(
+      target,
+      preferredTrack: cycle.preferredTrack,
+      cycle: cycle,
+      fromRefresh: fromRefresh,
+    );
+    if (!loaded) {
+      Logger.w(
+        'Next cycle attempt failed => #${target.number} '
+        '(origin=#${cycle.origin.normalizedNumber}, '
+        'fromRefresh=$fromRefresh, stage=attempt_failed)',
+      );
+      return false;
+    }
+    if (!identical(_activeNextCycle, cycle)) return false;
+    Logger.i(
+      'Next cycle attempt succeeded => #${target.number} '
+      '(origin=#${cycle.origin.normalizedNumber}, '
+      'fromRefresh=$fromRefresh, stage=attempt_success)',
+    );
+    _updateMediaSessionMetadata();
+    updateNavigatorState();
+    onUserInteraction();
+    return true;
+  }
+
+  Future<void> _startNextEpisodeCycle({
+    required bool fromCompletion,
+  }) async {
+    final existing = _activeNextCycle;
+    if (existing != null && !existing.finished) {
+      Logger.w(
+        'Next cycle already active - ignoring trigger '
+        '(origin=#${existing.origin.normalizedNumber}, '
+        'fromCompletion=$fromCompletion, stage=cycle_guard)',
+      );
+      return;
+    }
+
+    final originEpisode = currentEpisode.value;
+    var originIndex =
+        episodeList.indexWhere((e) => e.isSameEpisode(originEpisode));
+    if (originIndex == -1) {
+      final probe = EpisodePlaybackMatcher.snapshot(originEpisode);
+      originIndex = EpisodePlaybackMatcher.findIndex(episodeList, probe) ?? -1;
+    }
+    final origin =
+        EpisodePlaybackMatcher.snapshot(originEpisode, index: originIndex);
+    final cycle = _NextEpisodeCycle(
+      origin: origin,
+      preferredTrack: selectedVideo.value,
+      fromCompletion: fromCompletion,
+    );
+    _activeNextCycle = cycle;
+
+    Logger.i(
+      'Next cycle started '
+      '(origin=#${origin.normalizedNumber}, index=${origin.index}, '
+      'listSize=${episodeList.length}, fromCompletion=$fromCompletion, '
+      'hasRefresh=${refreshEpisodes != null}, '
+      'hasPreferredTrack=${cycle.preferredTrack != null}, stage=cycle_start)',
+    );
+
+    if (!isOffline.value) {
+      await _trackProgressBeforeSwitch(cycle: cycle);
+    }
+
+    var success = false;
+    try {
+      success = await _executeNextEpisodeCycle(cycle);
+    } catch (e, stack) {
+      Logger.e(
+        'Next cycle failed unexpectedly: $e',
+        error: e,
+        stackTrace: stack,
       );
     } finally {
-      if (!wasReloading) _isReloadingPlayer.value = false;
+      cycle.finished = true;
+      if (identical(_activeNextCycle, cycle)) {
+        _activeNextCycle = null;
+      }
+      updateNavigatorState();
+    }
+
+    if (fromCompletion && !success && !cycle.hadTarget) {
+      Logger.i(
+        'No next episode available after completion; leaving player '
+        '(origin=#${origin.normalizedNumber}, stage=cycle_complete)',
+      );
+      Get.back();
     }
   }
 
   Future<void> navigator(bool forward) async {
     if (forward) {
-      final targetEpisode = playerSettings.autoSkipFiller
-          ? _getNextNonFillerEpisode()
-          : _nextEpisodeFromList();
-      if (targetEpisode != null) {
-        final loaded =
-            await _playEpisodeFromList(targetEpisode, armFallback: forward);
-        if (!loaded) {
-          // Manual next failed to load: force the fallback using the server
-          // that was active before the attempt.
-          await _forceAutoNextEpisode(
-            targetOverride: targetEpisode,
-            trackProgress: false,
-          );
-        }
-      }
+      await _startNextEpisodeCycle(fromCompletion: false);
     } else if (hasPreviousEpisode) {
-      await _playEpisodeFromList(previousEpisode!, armFallback: false);
+      await changeEpisode(
+        previousEpisode!,
+        preferredTrack: selectedVideo.value,
+      );
     }
     onUserInteraction();
-  }
-
-  /// Last-resort auto-next. Takes the next episode straight from
-  /// [episodeList] (like a tap on the list), reuses the previous server and
-  /// retries once if the first load fails.
-  Future<bool> _forceAutoNextEpisode({
-    Episode? targetOverride,
-    bool trackProgress = true,
-  }) async {
-    if (_autoNextInProgress) {
-      Logger.w('Auto next already in progress - ignoring duplicate event');
-      return false;
-    }
-    _autoNextInProgress = true;
-    // This method IS the fallback: don't let a late error event re-arm it.
-    _fallbackTarget = null;
-    try {
-      final target = targetOverride ?? _nextAutoNextEpisode();
-      if (target == null) {
-        Logger.w('Auto next fallback: no next episode in episodeList');
-        return false;
-      }
-
-      final previousTrack = selectedVideo.value;
-      Logger.i('Auto next fallback => #${target.number}');
-      var loaded = await _playEpisodeFromList(
-        target,
-        preferredTrack: previousTrack,
-        trackProgress: trackProgress,
-        armFallback: false,
-      );
-      if (!loaded) {
-        Logger.w('Auto next retrying #${target.number} with the same server');
-        loaded = await _playEpisodeFromList(
-          target,
-          preferredTrack: previousTrack,
-          trackProgress: false,
-          armFallback: false,
-        );
-      }
-      Logger.i(loaded
-          ? 'Auto next finished => #${target.number}'
-          : 'Auto next failed => #${target.number}');
-      return loaded;
-    } catch (e, stack) {
-      Logger.e(
-        'Force auto next-episode failed: $e',
-        error: e,
-        stackTrace: stack,
-      );
-      return false;
-    } finally {
-      _autoNextInProgress = false;
-    }
-  }
-
-  Episode? _nextAutoNextEpisode() {
-    if (playerSettings.autoSkipFiller) {
-      final nonFiller = _getNextNonFillerEpisode();
-      if (nonFiller != null) return nonFiller;
-    }
-    return _nextEpisodeFromList();
-  }
-
-  Episode? _getNextNonFillerEpisode() {
-    final currentIndex = currentEpisodeIndex;
-    int skippedCount = 0;
-
-    for (int i = currentIndex + 1; i < episodeList.length; i++) {
-      final episode = episodeList[i];
-      if (episode.filler != true) {
-        if (skippedCount > 0) {
-          snackBar(
-              'Skipped $skippedCount filler episode${skippedCount > 1 ? 's' : ''}');
-        }
-        return episode;
-      }
-      skippedCount++;
-    }
-
-    return _nextEpisodeFromList();
   }
 
   void updateNavigatorState() {
@@ -3373,24 +3758,25 @@ class PlayerController extends GetxController with WidgetsBindingObserver {
     bool trackProgress = true,
   }) async {
     try {
+      _cancelActiveCycle('manual_episode');
       if (trackProgress) {
-        _trackLocally();
-        if (!isOffline.value) {
-          _trackOnline(_shouldMarkAsCompleted);
-        }
+        await _trackProgressBeforeSwitch();
       }
       _basePlayer.pause();
       unawaited(_basePlayer.stop());
       closePanes();
       resetListeners();
-      final loaded =
-          await fetchEpisode(episode, preferredTrack: preferredTrack);
+      final loaded = await _attemptEpisodeOpen(
+        episode,
+        preferredTrack: preferredTrack,
+      );
       if (!loaded) {
         Logger.w('Episode switch failed for #${episode.number}');
         return false;
       }
       _updateMediaSessionMetadata();
       onUserInteraction();
+      updateNavigatorState();
       return true;
     } catch (e, stack) {
       Logger.e(

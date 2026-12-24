@@ -11,6 +11,7 @@ import 'package:anymex/controllers/service_handler/service_handler.dart';
 import 'package:anymex/controllers/services/anilist/anilist_auth.dart';
 import 'package:anymex/controllers/services/anilist/anilist_data.dart';
 import 'package:anymex/controllers/services/jikan.dart';
+import 'package:anymex/controllers/source/episode_source_context_store.dart';
 import 'package:anymex/controllers/source/source_controller.dart';
 import 'package:anymex/controllers/source/source_mapper.dart';
 import 'package:anymex/database/comments/model/comment.dart';
@@ -20,6 +21,8 @@ import 'package:anymex/database/isar_models/episode.dart';
 import 'package:anymex/database/isar_models/offline_media.dart';
 import 'package:anymex/models/Anilist/anilist_media_user.dart';
 import 'package:anymex/models/Media/media.dart';
+import 'package:anymex/models/Episode/episode_source_context.dart';
+import 'package:anymex/screens/anime/watch/controller/episode_source_refresher.dart';
 import 'package:anymex/core/metadata/models/episode_metadata.dart';
 import 'package:anymex/core/metadata/episode_metadata_service.dart';
 import 'package:anymex/models/animethemes/anime_theme.dart';
@@ -119,6 +122,7 @@ class MediaDetailsController extends GetxController {
   }
 
   final Rxn<d.Source> activeSource = Rxn<d.Source>();
+  final Rxn<EpisodeSourceContext> episodeSourceContext = Rxn();
   late RxInt selectedPage;
 
   final RxDouble mediaScore = 0.0.obs;
@@ -575,8 +579,105 @@ class MediaDetailsController extends GetxController {
 
   /// Recarrega os episódios da fonte (usado pelo fallback da playlist DLNA).
   Future<List<Episode>> refreshEpisodesForCast() async {
-    await _fetchContentFromSource();
-    return List<Episode>.from(episodeList);
+    final refreshed = await refreshEpisodesFromSource();
+    return List<Episode>.from(
+      refreshed.isSuccess ? refreshed.episodes : episodeList,
+    );
+  }
+
+  Future<EpisodeRefreshResult> refreshEpisodesFromSource() async {
+    final context = episodeSourceContext.value;
+    if (context == null || !context.isValid) {
+      Logger.w(
+        'Episode refresh skipped: no valid source context '
+        '(stage=context)',
+      );
+      return const EpisodeRefreshResult(status: EpisodeRefreshStatus.noMatch);
+    }
+
+    final result = await EpisodeSourceRefresher.refresh(context);
+    if (isClosed ||
+        episodeSourceContext.value?.persistentKey != context.persistentKey) {
+      return result.copyWith(status: EpisodeRefreshStatus.cancelled);
+    }
+    if (!result.isSuccess) return result;
+
+    try {
+      final previousRaw = rawEpisodes.map((episode) => episode.clone()).toList();
+      final previousAnify = anifyEpisodes.toList();
+      final previousEpisode = episodeList.toList();
+      final newRaw =
+          result.rawEpisodes.map((episode) => episode.clone()).toList();
+      final preservedRaw = EpisodeListPipeline.preserveMetadata(
+        newRaw,
+        previous: previousRaw,
+      );
+      var fresh = EpisodeListPipeline.renew(
+        preservedRaw.map((episode) => episode.clone()).toList(),
+      );
+      fresh = EpisodeListPipeline.preserveMetadata(
+        fresh,
+        previous: previousAnify,
+      );
+      fresh = EpisodeListPipeline.preserveMetadata(
+        fresh,
+        previous: previousEpisode,
+      );
+      if (fresh.isEmpty) {
+        return result.copyWith(status: EpisodeRefreshStatus.empty);
+      }
+
+      final nextRaw = List<Episode>.from(preservedRaw);
+      final nextAnify =
+          isAnify.value && previousAnify.isNotEmpty
+              ? EpisodeListPipeline.preserveMetadata(
+                  preservedRaw.map((episode) => episode.clone()).toList(),
+                  previous: previousAnify,
+                )
+              : null;
+      final nextEpisodes = List<Episode>.from(fresh);
+
+      rawEpisodes.assignAll(nextRaw);
+      if (nextAnify != null) {
+        anifyEpisodes.assignAll(nextAnify);
+      }
+      episodeList.assignAll(nextEpisodes);
+      _fetchFillerInfo();
+      return result.copyWith(
+        status: EpisodeRefreshStatus.success,
+        episodes: List<Episode>.from(episodeList),
+        rawEpisodes: List<Episode>.from(rawEpisodes),
+      );
+    } catch (e) {
+      Logger.w(
+        'Episode refresh commit failed '
+        '(sourceId=${context.sourceId}, error=${e.runtimeType}, stage=commit)',
+      );
+      return result.copyWith(status: EpisodeRefreshStatus.failed);
+    }
+  }
+
+  void _setEpisodeSourceContext({
+    required d.Source source,
+    required String sourceMediaId,
+    required String mappedTitle,
+  }) {
+    final sourceId = source.id?.toString().trim() ?? '';
+    final context = EpisodeSourceContext(
+      sourceId: sourceId,
+      sourceName: source.name,
+      sourceMediaId: sourceMediaId.trim(),
+      mappedTitle: mappedTitle.trim(),
+      titleId: media.value.id.toString(),
+      mediaTypeIndex: media.value.mediaType.index,
+      serviceIndex: media.value.serviceType.index,
+    );
+    if (!context.isValid) {
+      episodeSourceContext.value = null;
+      return;
+    }
+    episodeSourceContext.value = context;
+    EpisodeSourceContextStore.save(context);
   }
 
   Future<void> _fetchContentFromSource({int? requestId}) async {
@@ -589,6 +690,7 @@ class MediaDetailsController extends GetxController {
     rawEpisodes.clear();
     anifyEpisodes.clear();
     chapterList.clear();
+    episodeSourceContext.value = null;
 
     final source = activeSource.value;
     if (source == null) {
@@ -641,7 +743,7 @@ class MediaDetailsController extends GetxController {
 
     if (_isStaleSourceRequest(reqId)) return;
 
-    if (mappedData != null && mappedData.id.isNotEmpty) {
+    if (mappedData != null && isValidSourceMediaId(mappedData.id)) {
       try {
         final detailToken =
             "detail_${DateTime.now().millisecondsSinceEpoch}_$reqId";
@@ -654,6 +756,11 @@ class MediaDetailsController extends GetxController {
         );
 
         if (_isStaleSourceRequest(reqId)) return;
+        _setEpisodeSourceContext(
+          source: source,
+          sourceMediaId: mappedData.id,
+          mappedTitle: mappedData.title,
+        );
 
         if (isAnime) {
           final foundTitle = (data.title != null && data.title!.isNotEmpty)
@@ -756,6 +863,7 @@ class MediaDetailsController extends GetxController {
     errorType.value = '';
     isLoading.value = true;
     searchedTitle.value = "Searching: ${mappedMedia.title}...";
+    episodeSourceContext.value = null;
 
     try {
       final source = activeSource.value;
@@ -765,6 +873,15 @@ class MediaDetailsController extends GetxController {
         errorType.value = 'no_source';
         errorMessage.value = "No source selected.";
         searchedTitle.value = "No Source Selected";
+        return;
+      }
+
+      if (!isValidSourceMediaId(mappedMedia.id)) {
+        isLoading.value = false;
+        episodeError.value = true;
+        errorType.value = 'no_match';
+        errorMessage.value = "No match found for '${media.value.title}' in ${source.name}";
+        searchedTitle.value = "No Match Found";
         return;
       }
 
@@ -779,6 +896,11 @@ class MediaDetailsController extends GetxController {
       );
 
       if (_isStaleSourceRequest(reqId)) return;
+      _setEpisodeSourceContext(
+        source: source,
+        sourceMediaId: mappedMedia.id,
+        mappedTitle: mappedMedia.title,
+      );
 
       if (isAnime) {
         final converted = _convertEpisodes(
@@ -832,43 +954,11 @@ class MediaDetailsController extends GetxController {
   }
 
   List<Episode> _convertEpisodes(List<dynamic> episodes, String title) {
-    final data = episodes.map((ep) => DEpisodeToEpisode(ep)).toList();
-    if (data.isEmpty) return data;
-    return data;
+    return EpisodeListPipeline.convert(episodes, title);
   }
 
   List<Episode> _renewEpisodeData(List<Episode> episodes) {
-    for (final episode in episodes) {
-      final info = parseEpisodeInfo(episode.number, episode.title);
-      if (info.number.isNotEmpty && info.number != episode.number) {
-        episode.number = info.number;
-      }
-      if (info.season != null && episode.sortMap['season'] == null && episode.sortMap['Season'] == null) {
-        final map = Map<String, String>.from(episode.sortMap);
-        map['season'] = info.season!;
-        episode.headers = map;
-      }
-    }
-    if (episodes.any((episode) => episode.sortMap.isNotEmpty)) {
-      return episodes;
-    }
-    if (episodes.length >= 3 &&
-        (int.tryParse(episodes[0].number) ?? 0) > 3 &&
-        (int.tryParse(episodes[1].number) ?? 0) > 3 &&
-        (int.tryParse(episodes[2].number) ?? 0) > 3) {
-      for (int i = 0; i < episodes.length; i++) {
-        episodes[i].number = (i + 1).toString();
-      }
-      return episodes;
-    }
-    Set<String> seenNumbers = {};
-    return episodes.map((episode) {
-      if (seenNumbers.contains(episode.number)) {
-        episode.number = (seenNumbers.length + 1).toString();
-      }
-      seenNumbers.add(episode.number);
-      return episode;
-    }).toList();
+    return EpisodeListPipeline.renew(episodes);
   }
 
   Future<void> _applyAnifyCovers({int? reqId}) async {
@@ -976,6 +1066,7 @@ class MediaDetailsController extends GetxController {
 
   Future<void> switchSource(d.Source newSource) async {
     final reqId = _beginSourceRequest();
+    episodeSourceContext.value = null;
     activeSource.value = newSource;
     sourceController.setActiveSource(newSource,
         mediaId: media.value.id.toString());

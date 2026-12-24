@@ -3,6 +3,7 @@ import 'package:anymex/controllers/source/source_controller.dart';
 import 'package:anymex/controllers/service_handler/service_handler.dart';
 import 'package:anymex/database/isar_models/episode.dart';
 import 'package:anymex/models/Media/media.dart';
+import 'package:anymex/models/Episode/episode_source_context.dart';
 import 'package:anymex/screens/anime/widgets/episode/episode_style_registry.dart';
 import 'package:anymex/screens/anime/widgets/episode_list_builder.dart';
 import 'package:anymex/screens/extensions/ExtensionSettings/ExtensionSettings.dart';
@@ -36,6 +37,7 @@ class EpisodeSection extends StatelessWidget {
   final Future<void> Function(Media) getDetailsFromSource;
   final bool isSliverMode;
   final String tag;
+  final EpisodeRefreshCallback? refreshEpisodes;
 
   const EpisodeSection({
     super.key,
@@ -50,6 +52,7 @@ class EpisodeSection extends StatelessWidget {
     required this.disableAnifyForCurrentSource,
     this.isSliverMode = false,
     required this.tag,
+    this.refreshEpisodes,
   });
 
   void openSourcePreferences(BuildContext context) async {
@@ -283,6 +286,7 @@ class EpisodeSection extends StatelessWidget {
         anilistData: anilistData is Media ? anilistData : null,
         isSliverMode: true,
         onSettingsTap: () => _showEpisodeSettingsDialog(context),
+        refreshEpisodes: refreshEpisodes,
       );
     });
   }

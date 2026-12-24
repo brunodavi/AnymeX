@@ -226,6 +226,7 @@ enum DynamicKeys {
   librarySortOrder,
   libraryGridSize,
   mappedMediaTitle,
+  episodeSourceContext,
   offlineVideoProgress,
   stickySource,
   stickyServer,

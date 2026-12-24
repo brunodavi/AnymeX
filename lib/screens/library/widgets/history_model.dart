@@ -1,17 +1,21 @@
 import 'package:anymex/l10n/l10n_extension.dart';
 import 'package:anymex/models/Media/media.dart';
+import 'package:anymex/models/Episode/episode_source_context.dart';
 import 'package:anymex/screens/anime/details_page.dart';
 import 'package:anymex/screens/manga/details_page.dart';
 import 'package:anymex/screens/novel/details/details_view.dart';
+import 'package:anymex/controllers/source/episode_source_context_resolver.dart';
 import 'package:anymex/controllers/source/source_controller.dart';
 import 'package:anymex/controllers/service_handler/service_handler.dart';
 import 'package:anymex/controllers/track/track_binding_controller.dart';
 import 'package:anymex/database/data_keys/keys.dart';
 import 'package:anymex/database/isar_models/offline_media.dart';
+import 'package:anymex/database/isar_models/episode.dart';
 import 'package:anymex/screens/anime/widgets/track_dialog.dart' as anime_track;
 import 'package:anymex/screens/manga/widgets/track_dialog.dart' as manga_track;
 import 'package:anymex/database/isar_models/video.dart' as local_video;
 import 'package:anymex/screens/anime/watch/watch_view.dart';
+import 'package:anymex/screens/anime/watch/controller/episode_source_refresher.dart';
 import 'package:anymex/screens/manga/reading_page.dart';
 import 'package:anymex/screens/novel/reader/novel_reader.dart';
 import 'package:anymex/utils/extension_utils.dart';
@@ -279,10 +283,10 @@ Future<void> _handleNovelTap(OfflineMedia media) async {
 
 Future<void> _handleAnimeTap(OfflineMedia media) async {
   final currentEpisode = media.currentEpisode;
-  final episodeList = media.episodes;
+  final episodeList = List<Episode>.from(media.episodes ?? const []);
   if (currentEpisode == null ||
       currentEpisode.currentTrack == null ||
-      episodeList == null) {
+      media.episodes == null) {
     snackBar(
       Get.context!.l10n.errorMissingRequiredMediaItSeemsYou,
       duration: 2000,
@@ -339,6 +343,29 @@ Future<void> _handleAnimeTap(OfflineMedia media) async {
 
     if (shouldTrack == null) return;
 
+    final sourceContext = await EpisodeSourceContextResolver.resolveForHistory(
+      media,
+      source,
+    );
+    EpisodeRefreshCallback? refreshEpisodes;
+    if (sourceContext != null) {
+      refreshEpisodes = () async {
+        final result = await EpisodeSourceRefresher.refresh(sourceContext);
+        if (!result.isSuccess) return result;
+        final merged = EpisodeListPipeline.preserveMetadata(
+          List<Episode>.from(result.episodes),
+          previous: List<Episode>.from(episodeList),
+        );
+        if (merged.isEmpty) {
+          return result.copyWith(status: EpisodeRefreshStatus.empty);
+        }
+        episodeList
+          ..clear()
+          ..addAll(merged);
+        return result.copyWith(episodes: List<Episode>.from(episodeList));
+      };
+    }
+
     navigate(() => WatchScreen(
           episodeSrc: playbackData.currentTrack,
           episodeList: episodeList,
@@ -346,6 +373,7 @@ Future<void> _handleAnimeTap(OfflineMedia media) async {
           currentEpisode: currentEpisode,
           episodeTracks: playbackData.tracks,
           shouldTrack: shouldTrack!,
+          refreshEpisodes: refreshEpisodes,
         ));
   } catch (e) {
     if (logSession.isCancelled) return;
