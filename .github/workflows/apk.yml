@@ -142,6 +142,11 @@ jobs:
           WATCHIUM_API_TOKEN=$WATCHIUM_API_TOKEN
           EOF
 
+      - name: Analyze Dart
+        run: |
+          flutter pub get
+          flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings lib
+
       - name: Build Android Release APKs (test key)
         run: |
           flutter pub get
