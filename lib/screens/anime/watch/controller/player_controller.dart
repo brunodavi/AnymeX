@@ -106,8 +106,11 @@ class _NextEpisodeCycle {
   final Set<String> attemptedKeys = {};
   final Set<String> attemptedLinks = {};
   bool refreshUsed = false;
+  bool refreshSucceeded = false;
   bool finished = false;
+  bool cancelled = false;
   bool hadTarget = false;
+  String? lastAttemptedNumber;
 
   _NextEpisodeCycle({
     required this.origin,
@@ -3468,6 +3471,7 @@ class PlayerController extends GetxController with WidgetsBindingObserver {
     final cycle = _activeNextCycle;
     if (cycle != null && !cycle.finished) {
       cycle.finished = true;
+      cycle.cancelled = true;
       _activeNextCycle = null;
       Logger.i(
         'Next cycle cancelled '
@@ -3565,6 +3569,7 @@ class PlayerController extends GetxController with WidgetsBindingObserver {
       'sourceId=${result.sourceId}, stage=refresh_done)',
     );
     if (!result.isSuccess) return false;
+    cycle.refreshSucceeded = true;
 
     final refreshedOriginIndex =
         EpisodePlaybackMatcher.findIndex(episodeList, cycle.origin);
@@ -3601,12 +3606,11 @@ class PlayerController extends GetxController with WidgetsBindingObserver {
       return false;
     }
     if (_wasAttempted(cycle, refreshedTarget)) {
-      Logger.w(
-        'Refreshed target was already attempted - not retrying '
+      Logger.i(
+        'Retrying target once after refresh '
         '(origin=#${cycle.origin.normalizedNumber}, '
-        'target=#${refreshedTarget.number}, stage=refresh_repeat)',
+        'target=#${refreshedTarget.number}, stage=refresh_retry)',
       );
-      return false;
     }
 
     cycle.hadTarget = true;
@@ -3631,6 +3635,7 @@ class PlayerController extends GetxController with WidgetsBindingObserver {
     required bool fromRefresh,
   }) async {
     _markAttempted(cycle, target);
+    cycle.lastAttemptedNumber = target.number;
     final targetIndex = episodeList.indexWhere(
       (e) => identical(e, target) || e.isSameEpisode(target),
     );
@@ -3726,6 +3731,38 @@ class PlayerController extends GetxController with WidgetsBindingObserver {
       updateNavigatorState();
     }
 
+    if (!success && !cycle.cancelled) {
+      final attemptedNumber = cycle.lastAttemptedNumber;
+      final String message;
+      if (cycle.hadTarget && attemptedNumber != null) {
+        if (cycle.refreshSucceeded) {
+          message =
+              "Couldn't play episode $attemptedNumber even after refreshing "
+              'from source. Try another episode or server.';
+        } else if (cycle.refreshUsed) {
+          message =
+              "Couldn't play episode $attemptedNumber and refreshing the "
+              'episode list failed. Try another episode or server.';
+        } else {
+          message =
+              "Couldn't play episode $attemptedNumber. Try another server "
+              'or episode.';
+        }
+      } else if (cycle.refreshUsed) {
+        message =
+            "Couldn't find the next episode after refreshing from source.";
+      } else {
+        message = "Couldn't find the next episode.";
+      }
+      Logger.w(
+        'Next cycle failed - showing error feedback '
+        '(origin=#${origin.normalizedNumber}, target=$attemptedNumber, '
+        'refreshUsed=${cycle.refreshUsed}, '
+        'refreshSucceeded=${cycle.refreshSucceeded}, stage=cycle_error)',
+      );
+      snackBar(message, duration: 4000);
+    }
+
     if (fromCompletion && !success && !cycle.hadTarget) {
       Logger.i(
         'No next episode available after completion; leaving player '
@@ -3772,6 +3809,10 @@ class PlayerController extends GetxController with WidgetsBindingObserver {
       );
       if (!loaded) {
         Logger.w('Episode switch failed for #${episode.number}');
+        snackBar(
+          "Couldn't play episode ${episode.number}. Try another server.",
+          duration: 4000,
+        );
         return false;
       }
       _updateMediaSessionMetadata();
