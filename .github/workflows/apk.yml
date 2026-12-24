@@ -25,46 +25,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          toolchain: stable
-
-      - name: Cache Rust
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/bin/
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            target/
-          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-
-
-      - uses: actions/setup-java@v4
-        with:
-          distribution: "temurin"
-          java-version: "17"
-
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
 
-      - name: Cache Gradle
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'pubspec.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-gradle-
-
       # Estado incremental do Dart/CMake. A key exata muda a cada commit, mas o
       # restore-keys reaproveita o estado do build anterior com o mesmo pubspec.lock.
+      # Restaurado antes do analyze para o pub get atualizar o package_config e o
+      # build seguir sem rodar pub get novamente.
       - name: Cache build incremental (Dart/CMake)
         uses: actions/cache@v4
         with:
@@ -75,31 +44,6 @@ jobs:
           key: ${{ runner.os }}-android-incremental-${{ hashFiles('pubspec.lock') }}-${{ github.sha }}
           restore-keys: |
             ${{ runner.os }}-android-incremental-${{ hashFiles('pubspec.lock') }}-
-
-      - name: Cache CMake
-        uses: actions/cache@v4
-        with:
-          path: ~/cmake
-          key: cmake-3.18.1-linux-x64
-
-      - name: Setup Android
-        run: |
-          if [ ! -d "$HOME/cmake/cmake-3.18.1-Linux-x86_64" ]; then
-            mkdir -p $HOME/cmake && cd $HOME/cmake
-            wget -q https://github.com/Kitware/CMake/releases/download/v3.18.1/cmake-3.18.1-Linux-x86_64.tar.gz
-            tar -xzf cmake-3.18.1-Linux-x86_64.tar.gz
-          fi
-          cd $GITHUB_WORKSPACE
-          CMAKE_DIR="$HOME/cmake/cmake-3.18.1-Linux-x86_64"
-          echo "cmake.dir=$CMAKE_DIR" >> android/local.properties
-          # Sign the release build with the committed test key so the APK can
-          # be installed directly without any repository secrets.
-          cat > android/key.properties << EOF
-          storePassword=anymex123
-          keyPassword=anymex123
-          keyAlias=anymextest
-          storeFile=testkey.jks
-          EOF
 
       - name: Setup Environment
         shell: bash
@@ -142,16 +86,75 @@ jobs:
           WATCHIUM_API_TOKEN=$WATCHIUM_API_TOKEN
           EOF
 
+      # Feedback rápido: falha por erro de Dart antes de instalar Rust/Java,
+      # restaurar caches pesados ou configurar CMake/Android.
       - name: Analyze Dart
         run: |
           flutter pub get
           flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings lib
 
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+
+      - name: Cache Rust
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'pubspec.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
+      - name: Cache CMake
+        uses: actions/cache@v4
+        with:
+          path: ~/cmake
+          key: cmake-3.18.1-linux-x64
+
+      - name: Setup Android
+        run: |
+          if [ ! -d "$HOME/cmake/cmake-3.18.1-Linux-x86_64" ]; then
+            mkdir -p $HOME/cmake && cd $HOME/cmake
+            wget -q https://github.com/Kitware/CMake/releases/download/v3.18.1/cmake-3.18.1-Linux-x86_64.tar.gz
+            tar -xzf cmake-3.18.1-Linux-x86_64.tar.gz
+          fi
+          cd $GITHUB_WORKSPACE
+          CMAKE_DIR="$HOME/cmake/cmake-3.18.1-Linux-x86_64"
+          echo "cmake.dir=$CMAKE_DIR" >> android/local.properties
+          # Sign the release build with the committed test key so the APK can
+          # be installed directly without any repository secrets.
+          cat > android/key.properties << EOF
+          storePassword=anymex123
+          keyPassword=anymex123
+          keyAlias=anymextest
+          storeFile=testkey.jks
+          EOF
+
       - name: Build Android Release APKs (test key)
         run: |
-          flutter pub get
-          flutter build apk --release --split-per-abi
-          flutter build apk --release
+          flutter build apk --no-pub --release --split-per-abi
+          flutter build apk --no-pub --release
           cd build/app/outputs/flutter-apk
           mv app-armeabi-v7a-release.apk AnymeX-Android-armeabi-v7a.apk
           mv app-arm64-v8a-release.apk AnymeX-Android-arm64-v8a.apk
