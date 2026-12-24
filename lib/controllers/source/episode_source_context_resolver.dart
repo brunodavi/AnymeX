@@ -8,6 +8,8 @@ import 'package:anymex/models/Episode/episode_source_context.dart';
 import 'package:anymex/utils/logger.dart';
 import 'package:anymex_extension_runtime_bridge/anymex_extension_runtime_bridge.dart'
     as d;
+import 'package:anymex_extension_runtime_bridge/anymex_extension_runtime_bridge.dart'
+    show ItemType;
 import 'package:get/get.dart';
 
 class EpisodeSourceContextResolver {
